@@ -95,6 +95,11 @@ public struct LyricsView: View {
                             .accessibilityIdentifier("lyrics.fetchStatus")
                     }
 
+                    if self.vm.remoteTrack != nil {
+                        Button(L10n.string("Retry server lyrics")) { self.vm.fetchIfMissing() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
                     if self.vm.lrclibEnabled {
                         Button(L10n.string("Fetch lyrics online")) {
                             self.vm.forceFetch()
@@ -103,6 +108,11 @@ public struct LyricsView: View {
                         .controlSize(.small)
                         .accessibilityIdentifier(A11y.Lyrics.fetchButton)
                         .help(L10n.string("Searches the enabled online sources for lyrics matching this track."))
+                    } else if self.vm.remoteTrack != nil {
+                        Text(localized: "No lyrics on this server. Enable online lyrics in Settings to search other sources.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
                     } else {
                         Text(localized: "Paste lyrics in the editor, or enable online lyrics in Settings.")
                             .font(.caption)
@@ -135,7 +145,6 @@ public struct LyricsView: View {
                     .textSelection(.enabled)
                     .padding()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(displayText)
             }
         }
         .accessibilityIdentifier(A11y.Lyrics.unsyncedScroll)

@@ -8,14 +8,16 @@ import SwiftUI
 
 /// Drives the per-server Songs destination (ADR-035 step 10).
 ///
-/// Subsonic has no efficient "all songs" endpoint, so this view model
-/// repeatedly calls `getRandomSongs` to surface a deep but shuffled sample of
-/// the server's library. "Refresh" reseeds the sample; "Load more" appends.
+/// Songs enumerates the complete OpenSubsonic catalog and persists its paging
+/// checkpoint. Random retains its independent shuffled sample and cache.
 @MainActor
 public final class SubsonicSongsViewModel: ObservableObject, SubsonicAnnotationObserving {
+    public enum Mode: Sendable { case catalog, random }
     public static let pageSize = 100
+    public static let catalogPageSize = 500
 
     public let serverID: UUID
+    public let mode: Mode
 
     @Published public private(set) var songs: [Song] = [] {
         didSet { self.rebuildRows() }
@@ -53,21 +55,33 @@ public final class SubsonicSongsViewModel: ObservableObject, SubsonicAnnotationO
     private let annotations: SubsonicAnnotationCoordinator?
     private let log = AppLogger.make(.ui)
 
-    private static let cacheKind = "songs.randomSample"
+    private var cacheKind: String {
+        self.mode == .random ? "songs.randomSample" : "songs.catalog.v1"
+    }
     private static let cacheEntityID = "default"
+    private var nextOffset = 0
+    private var hasCatalogSnapshot = false
+
+    private struct CatalogSnapshot: Codable {
+        var songs: [Song]
+        var nextOffset: Int
+        var hasMorePages: Bool
+    }
 
     public init(
         serverID: UUID,
         dataSource: any SubsonicBrowseDataSource,
         cache: (any SubsonicMetadataCaching)? = nil,
         annotations: SubsonicAnnotationCoordinator? = nil,
-        serverName: String = ""
+        serverName: String = "",
+        mode: Mode = .catalog
     ) {
         self.serverID = serverID
         self.dataSource = dataSource
         self.cache = cache
         self.annotations = annotations
         self.serverName = serverName
+        self.mode = mode
         annotations?.addObserver(self)
     }
 
@@ -90,69 +104,132 @@ public final class SubsonicSongsViewModel: ObservableObject, SubsonicAnnotationO
         self.rebuildRows()
     }
 
-    /// Initial load — populates the random sample once per view lifetime.
-    /// Idempotent: if `songs` is already non-empty (from a prior in-session
-    /// fetch) or the persisted cache hydrates one, no network re-fetch is
-    /// issued. This stops the sample from re-shuffling every time `.task`
-    /// re-fires (e.g. on view re-appearance) and avoids the visible flash of
-    /// "cached snapshot → fresh random batch replaces it" on launch.
-    /// Use `refresh()` to explicitly reseed.
+    /// Reuses a complete cached catalog, or resumes an interrupted enumeration.
+    /// Pages appear progressively; reopening a completed list makes no request.
     public func load() async {
-        if !self.songs.isEmpty {
+        guard !self.isLoading else { return }
+        if self.songs.isEmpty, !self.hasCatalogSnapshot {
+            await self.hydrateFromCache()
+        }
+        if self.mode == .random {
+            if self.songs.isEmpty {
+                await self.loadMore(replacingSample: true)
+            }
             return
         }
-        await self.hydrateFromCache()
-        if !self.songs.isEmpty {
-            return
-        }
-        self.hasMorePages = true
-        await self.loadMore(replacingSample: true)
+        self.errorMessage = nil
+        await self.loadCatalog(replacingFirstPage: !self.hasCatalogSnapshot)
     }
 
-    /// Explicit user-triggered reshuffle: discards the current sample and
-    /// fetches a fresh random batch from the server. Used by the toolbar's
-    /// Refresh button.
+    /// Keep the existing list if the refresh fails, rather than blanking it.
     public func refresh() async {
-        self.songs = []
-        self.hasMorePages = true
-        await self.loadMore(replacingSample: true)
+        guard !self.isLoading else { return }
+        self.errorMessage = nil
+        if self.mode == .random {
+            await self.loadMore(replacingSample: true)
+        } else {
+            await self.refreshCatalog()
+        }
     }
 
-    /// Appends another page of random songs. The server controls the seed,
-    /// so duplicates across pages are possible. We dedupe defensively.
+    /// A refresh is transactional from the user's point of view: collect all
+    /// pages first, retain surviving songs in their original order, then publish
+    /// once. Unchanged catalogs do not rebuild rows or disturb the selection.
+    private func refreshCatalog() async {
+        self.isLoading = true
+        defer { self.isLoading = false }
+        var incoming: [Song] = []
+        var ids = Set<String>()
+        var offset = 0
+        do {
+            while !Task.isCancelled {
+                let batch = try await self.dataSource.getSongs(
+                    serverID: self.serverID, count: Self.catalogPageSize, offset: offset
+                )
+                guard !Task.isCancelled else { return }
+                let unique = batch.filter { ids.insert($0.id).inserted }
+                if offset > 0, !batch.isEmpty, unique.isEmpty {
+                    self.errorMessage = L10n.string("The server repeated a song page. Refresh to retry.")
+                    return
+                }
+                incoming.append(contentsOf: unique)
+                offset += batch.count
+                if batch.count < Self.catalogPageSize { break }
+            }
+            guard !Task.isCancelled else { return }
+            let byID = Dictionary(uniqueKeysWithValues: incoming.map { ($0.id, $0) })
+            let previousIDs = Set(self.songs.map(\.id))
+            let updated = self.songs.compactMap { byID[$0.id] }
+                + incoming.filter { !previousIDs.contains($0.id) }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let previousPayload = try? encoder.encode(self.songs)
+            let updatedPayload = try? encoder.encode(updated)
+            let unchanged = previousPayload != nil && previousPayload == updatedPayload
+            let needsSave = !unchanged || !self.hasCatalogSnapshot || self.hasMorePages
+            if !unchanged { self.songs = updated }
+            self.nextOffset = offset
+            self.hasMorePages = false
+            self.hasCatalogSnapshot = true
+            self.errorMessage = nil
+            if needsSave { await self.saveToCache() }
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.errorMessage = (error as? LocalizedError)?.errorDescription
+                ?? "Could not load songs from this server."
+        }
+    }
+
     public func loadMore() async {
         await self.loadMore(replacingSample: false)
     }
 
+    private func loadCatalog(replacingFirstPage: Bool) async {
+        if replacingFirstPage {
+            await self.loadMore(replacingSample: true)
+        }
+        while self.hasMorePages, !self.isLoading, self.errorMessage == nil, !Task.isCancelled {
+            await self.loadMore(replacingSample: false)
+        }
+    }
+
     private func loadMore(replacingSample: Bool) async {
-        guard !self.isLoading, self.hasMorePages else { return }
+        guard !self.isLoading, replacingSample || self.hasMorePages, !Task.isCancelled else { return }
         self.isLoading = true
         defer { self.isLoading = false }
 
         do {
-            let batch = try await self.dataSource.getRandomSongs(
-                serverID: self.serverID,
-                size: Self.pageSize
-            )
-            if batch.isEmpty {
-                self.hasMorePages = false
+            let offset = replacingSample ? 0 : self.nextOffset
+            let pageSize = self.mode == .random ? Self.pageSize : Self.catalogPageSize
+            let batch: [Song]
+            if self.mode == .random {
+                batch = try await self.dataSource.getRandomSongs(serverID: self.serverID, size: pageSize)
+            } else {
+                batch = try await self.dataSource.getSongs(serverID: self.serverID, count: pageSize, offset: offset)
+            }
+            guard !Task.isCancelled else { return }
+            var existing = replacingSample ? Set<String>() : Set(self.songs.map(\.id))
+            let appended = batch.filter { existing.insert($0.id).inserted }
+            if self.mode == .catalog, !replacingSample, !batch.isEmpty, appended.isEmpty {
+                self.errorMessage = L10n.string("The server repeated a song page. Refresh to retry.")
                 return
             }
+
             if replacingSample {
-                self.songs = batch
-                await self.saveToCache(batch)
+                self.songs = appended
             } else {
-                let existing = Set(self.songs.map(\.id))
-                let appended = batch.filter { !existing.contains($0.id) }
                 self.songs.append(contentsOf: appended)
             }
-            // If the server returned a short page, assume we've sampled all
-            // it's willing to give us in this session.
-            if batch.count < Self.pageSize {
-                self.hasMorePages = false
-            }
+            // Advance by the server's page length, even if IDs overlap.
+            self.nextOffset = offset + batch.count
+            self.hasMorePages = batch.count >= pageSize
+            self.hasCatalogSnapshot = self.mode == .catalog
             self.errorMessage = nil
+            if self.mode == .catalog || replacingSample {
+                await self.saveToCache()
+            }
         } catch {
+            guard !Task.isCancelled else { return }
             self.log.error("subsonic.songs.load.failed", ["error": String(reflecting: error)])
             self.errorMessage = (error as? LocalizedError)?.errorDescription
                 ?? "Could not load songs from this server."
@@ -163,19 +240,37 @@ public final class SubsonicSongsViewModel: ObservableObject, SubsonicAnnotationO
         guard let cache = self.cache else { return }
         guard let data = await cache.loadCache(
             serverID: self.serverID,
-            entityKind: Self.cacheKind,
+            entityKind: self.cacheKind,
             entityID: Self.cacheEntityID
         ) else { return }
-        guard let cached = try? JSONDecoder().decode([Song].self, from: data) else { return }
-        self.songs = cached
+        if self.mode == .random {
+            guard let cached = try? JSONDecoder().decode([Song].self, from: data) else { return }
+            self.songs = cached
+        } else {
+            guard let cached = try? JSONDecoder().decode(CatalogSnapshot.self, from: data),
+                  cached.nextOffset >= cached.songs.count else { return }
+            self.songs = cached.songs
+            self.nextOffset = cached.nextOffset
+            self.hasMorePages = cached.hasMorePages
+            self.hasCatalogSnapshot = true
+        }
     }
 
-    private func saveToCache(_ songs: [Song]) async {
+    private func saveToCache() async {
         guard let cache = self.cache else { return }
-        guard let payload = try? JSONEncoder().encode(songs) else { return }
+        let payload: Data
+        do {
+            if self.mode == .random {
+                payload = try JSONEncoder().encode(self.songs)
+            } else {
+                payload = try JSONEncoder().encode(CatalogSnapshot(
+                    songs: self.songs, nextOffset: self.nextOffset, hasMorePages: self.hasMorePages
+                ))
+            }
+        } catch { return }
         await cache.saveCache(
             serverID: self.serverID,
-            entityKind: Self.cacheKind,
+            entityKind: self.cacheKind,
             entityID: Self.cacheEntityID,
             payload: payload
         )

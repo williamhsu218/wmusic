@@ -19,7 +19,8 @@ extension TracksView {
             scrollTargetTrackID: self.vm.scrollTargetTrackID,
             onMove: self.effectiveOnMove,
             onScroll: self.onScroll,
-            isPlaying: self.nowPlaying.isPlaying
+            isPlaying: self.nowPlaying.isPlaying,
+            onDropFiles: self.receiveDroppedFiles
         )
     }
 
@@ -38,7 +39,16 @@ extension TracksView {
             scrollTargetTrackID: self.vm.scrollTargetTrackID,
             onMove: self.effectiveOnMove,
             onScroll: self.onScroll,
-            isPlaying: self.nowPlaying.isPlaying
+            isPlaying: self.nowPlaying.isPlaying,
+            onDropFiles: self.receiveDroppedFiles
         )
+    }
+
+    private func receiveDroppedFiles(_ urls: [URL]) {
+        if let onDropFiles = self.onDropFiles {
+            onDropFiles(urls)
+        } else {
+            Task { await self.library.addDroppedURLs(urls) }
+        }
     }
 }

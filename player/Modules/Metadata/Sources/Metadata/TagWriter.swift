@@ -9,9 +9,9 @@ import TagLibBridge
 /// Writes are **atomic at the file level**: the original is copied to a sibling
 /// temp file, tags are written to the copy, `fsync(2)` is called, then
 /// `rename(2)` replaces the original.  On any failure the original is untouched.
-/// The copy goes to the system temporary directory only when no sibling can be
-/// created, because a temp file on another volume turns that rename into a
-/// cross-volume replacement that macOS refuses at folder level (#511).
+/// When a sibling cannot be created, macOS supplies a replacement directory
+/// on the destination volume. File coordination preserves single-file sandbox
+/// access without requiring write access to the whole music folder.
 public struct TagWriter: Sendable {
     private let log = AppLogger.make(.metadata)
 
@@ -24,6 +24,21 @@ public struct TagWriter: Sendable {
     /// - Throws: `MetadataError.readOnlyFile` when the file is not writable,
     ///   `MetadataError.writeFailed` on any other TagLib or filesystem error.
     public func write(_ tags: TrackTags, to url: URL) throws {
+        var coordinationError: NSError?
+        var result: Result<Void, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
+            result = Result { try self.writeCoordinated(tags, to: target) }
+        }
+        if let coordinationError {
+            throw MetadataError.writeFailed(url, coordinationError.localizedDescription)
+        }
+        guard let result else {
+            throw MetadataError.writeFailed(url, "The file could not be coordinated for saving.")
+        }
+        try result.get()
+    }
+
+    private func writeCoordinated(_ tags: TrackTags, to url: URL) throws {
         let fm = FileManager.default
 
         // Guard against read-only files early so we surface a clear error.
@@ -32,7 +47,14 @@ public struct TagWriter: Sendable {
         }
 
         // 1. Copy original → temp (preserves audio payload)
-        let tmpURL = try self.stageCopy(of: url, fileManager: fm)
+        let staged = try self.stageCopy(of: url, fileManager: fm)
+        let tmpURL = staged.url
+        defer {
+            if let directory = staged.directory {
+                do { try fm.removeItem(at: directory) }
+                catch { self.log.warning("taglib.tmp.directory_cleanup_failed", ["error": String(reflecting: error)]) }
+            }
+        }
 
         do {
             // 2. Write tags to the temp file via TagLib bridge
@@ -46,9 +68,14 @@ public struct TagWriter: Sendable {
 
             // 3. fsync to flush kernel buffers before replacement
             let fd = tmpPath.withCString { Darwin.open($0, O_RDONLY) }
-            if fd >= 0 {
-                Darwin.fsync(fd)
-                Darwin.close(fd)
+            guard fd >= 0 else {
+                throw MetadataError.writeFailed(url, "Cannot open the staged file for flushing: " + String(cString: strerror(errno)))
+            }
+            let flushed = Darwin.fsync(fd)
+            let flushError = errno
+            Darwin.close(fd)
+            guard flushed == 0 else {
+                throw MetadataError.writeFailed(url, "Cannot flush the staged file: " + String(cString: strerror(flushError)))
             }
 
             // 4. Atomically replace the original with the rewritten temp file.
@@ -87,17 +114,22 @@ public struct TagWriter: Sendable {
     /// boot volume, and macOS then fails it at folder level even though the
     /// file itself is perfectly writable (#511).
     ///
-    /// The system temporary directory stays as the fallback: for a file added
+    /// The same-volume system replacement directory is the fallback: for a file added
     /// through "Add Files…" the sandbox grants the bookmark on the file and not
     /// on its parent folder, so no sibling can be created there. The copy
     /// itself decides which one is used, rather than a permission check that
     /// the sandbox can answer differently from the write.
-    func stageCopy(of url: URL, fileManager fm: FileManager = .default) throws -> URL {
+    struct StagedFile {
+        let url: URL
+        let directory: URL?
+    }
+
+    func stageCopy(of url: URL, fileManager fm: FileManager = .default) throws -> StagedFile {
         let sibling = url.deletingLastPathComponent()
             .appendingPathComponent(".\(UUID().uuidString).\(url.pathExtension)")
         do {
             try fm.copyItem(at: url, to: sibling)
-            return sibling
+            return StagedFile(url: sibling, directory: nil)
         } catch {
             self.log.debug("taglib.tmp.sibling_unavailable", [
                 "file": url.lastPathComponent,
@@ -107,13 +139,22 @@ public struct TagWriter: Sendable {
         // A failed copy can still leave a partial sibling behind.
         try? fm.removeItem(at: sibling)
 
-        let fallback = fm.temporaryDirectory
-            .appendingPathComponent(".\(UUID().uuidString).\(url.pathExtension)")
+        // The system supplies a writable replacement directory on the target
+        // volume even when the sandbox grants only this individual file.
+        // A system-temp fallback would cross volumes and fail at replacement.
+        let directory: URL
+        do {
+            directory = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        } catch {
+            throw MetadataError.writeFailed(url, "Cannot prepare a safe save: \(error.localizedDescription)")
+        }
+        let fallback = directory.appendingPathComponent(url.lastPathComponent)
         do {
             try fm.copyItem(at: url, to: fallback)
-            return fallback
+            return StagedFile(url: fallback, directory: directory)
         } catch {
-            throw MetadataError.writeFailed(url, "Copy to temp failed: \(error.localizedDescription)")
+            try? fm.removeItem(at: directory)
+            throw MetadataError.writeFailed(url, "Cannot prepare a safe copy: \(error.localizedDescription)")
         }
     }
 
@@ -129,10 +170,8 @@ public struct TagWriter: Sendable {
         guard !fm.isWritableFile(atPath: folder.path(percentEncoded: false)) else {
             return "Replace failed: \(error.localizedDescription)"
         }
-        return "Replace failed: WMusic cannot write in the folder \(folder.lastPathComponent). "
-            + "In Settings > Library, choose Add Folder… and select the folder containing these tracks "
-            + "to grant editing access. This keeps the existing library entries. "
-            + "If that still fails, check the folder's permissions or whether its volume is read-only. "
+        return "Cannot replace \(url.lastPathComponent) in \(folder.lastPathComponent). "
+            + "Check the folder's permissions or whether its volume is read-only. "
             + "(\(error.localizedDescription))"
     }
 

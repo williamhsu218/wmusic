@@ -225,7 +225,11 @@ codesign "${CS_ARGS[@]}" "$BINARY"
 
 # 4. Re-sign the app bundle (regenerates CodeResources to include new Frameworks/).
 echo "  sign  $(basename "$APP")"
-codesign "${CS_ARGS[@]}" --entitlements "$ENTITLEMENTS_FILE" "$APP"
+APP_CS_ARGS=("${CS_ARGS[@]}")
+if [[ -n "${SIGNING_REQUIREMENT:-}" ]]; then
+    APP_CS_ARGS+=(--requirements "=$SIGNING_REQUIREMENT")
+fi
+codesign "${APP_CS_ARGS[@]}" --entitlements "$ENTITLEMENTS_FILE" "$APP"
 
 echo ""
 echo "=== embed-deps: done ==="

@@ -73,6 +73,8 @@ actor EditTransaction {
 
         var errors: [Int64: String] = [:]
         var successfulUpdates: [(track: Track, coverArtHash: String?)] = []
+        let roots = Self.needsFileWrite(patch: patch, embedCoverArt: embedCoverArt)
+            ? try await self.rootRepo.fetchAll() : []
 
         // --- Per-file phase ---
         for (idx, trackID) in trackIDs.enumerated() {
@@ -81,7 +83,8 @@ actor EditTransaction {
                 let result = try await self.processOneTrack(
                     trackID: trackID,
                     patch: patch,
-                    embedCoverArt: embedCoverArt
+                    embedCoverArt: embedCoverArt,
+                    roots: roots
                 )
                 successfulUpdates.append(result)
             } catch {
@@ -97,9 +100,7 @@ actor EditTransaction {
             try await self.database.write { db in
                 for (track, coverHash) in updates {
                     var mutable = track
-                    if let hash = coverHash {
-                        mutable.coverArtHash = hash
-                    }
+                    mutable.coverArtHash = coverHash
                     try mutable.update(db)
 
                     // Keep the lyrics table in sync with the edited text so
@@ -150,6 +151,16 @@ actor EditTransaction {
             // track) but never in the list or the albums grid.
             if case let .some(.some(artData)) = patch.coverArt {
                 try await self.linkAlbumArt(artData: artData, updates: updates.map(\.track))
+            } else if case .some(.none) = patch.coverArt {
+                for albumID in Set(updates.compactMap(\.track.albumID)) {
+                    let touched = updates.filter { $0.track.albumID == albumID }.count
+                    if try await touched >= (self.trackRepo.count(albumID: albumID)) {
+                        var album = try await self.albumRepo.fetch(id: albumID)
+                        album.coverArtHash = nil
+                        album.coverArtPath = nil
+                        try await self.albumRepo.update(album)
+                    }
+                }
             }
         }
 
@@ -244,7 +255,8 @@ actor EditTransaction {
     private func processOneTrack(
         trackID: Int64,
         patch: TrackTagPatch,
-        embedCoverArt: Bool
+        embedCoverArt: Bool,
+        roots: [LibraryRoot]
     ) async throws -> (track: Track, coverArtHash: String?) {
         // 1. Fetch DB row
         let track = try await self.trackRepo.fetch(id: trackID)
@@ -265,45 +277,8 @@ actor EditTransaction {
             return try await self.applyWithoutFileWrite(track: track, patch: patch)
         }
 
-        // Start the root-folder security scope so TagReader / TagWriter can
-        // access this file and create temp siblings in the same directory.
-        // The scope must remain active for the entire read-write-verify cycle.
-        // The handle's `deinit` releases the scope when this function returns.
-        let rootScope = try await self.acquireRootScope(for: track.fileURL)
-
-        // Fallback: if no folder root covers this file (e.g. it was added via
-        // "Add Files…" as an individual root), activate its per-file bookmark.
-        // This grants the sandbox read+write access to the specific file so that
-        // TagReader/TagWriter can open it and FileManager can replace it.
-        var perFileURL: URL? = nil
-        if rootScope == nil, let bookmark = track.fileBookmark {
-            var isStale = false
-            do {
-                let resolved = try URL(
-                    resolvingBookmarkData: bookmark,
-                    options: .withSecurityScope,
-                    relativeTo: nil,
-                    bookmarkDataIsStale: &isStale
-                )
-                if resolved.startAccessingSecurityScopedResource() {
-                    perFileURL = resolved
-                }
-            } catch {
-                // Without the scope the write fails later with a permission
-                // error naming the file, never this cause (#492).
-                self.log.warning("edit.perFileScope.bookmarkUnresolvable", [
-                    "track": track.id ?? -1,
-                    "error": String(reflecting: error),
-                ])
-            }
-        }
-
-        defer {
-            // `rootScope` releases automatically via `deinit`; only the
-            // per-file fallback URL needs a manual stop.
-            perFileURL?.stopAccessingSecurityScopedResource()
-            _ = rootScope // keep alive until end of function
-        }
+        let scopes = RootScopeHandle.acquire(for: track, roots: roots)
+        defer { withExtendedLifetime(scopes) {} }
 
         // 2. Read current tags from file
         let currentTags = try await Task.detached(priority: .userInitiated) {
@@ -363,6 +338,13 @@ actor EditTransaction {
         // 8. Build updated Track record, normalising artist/album FKs when changed.
         var updated = patch.applying(to: track)
         updated.userEdited = true
+        // Replacement may change the inode. Retain current access so another
+        // launch can read and edit the new file without selecting it again.
+        do {
+            updated.fileBookmark = try LibraryLocation.bookmark(for: fileURL)
+        } catch {
+            self.log.warning("edit.bookmark.refresh_failed", ["trackID": trackID, "error": String(reflecting: error)])
+        }
 
         // 8a. Stamp the DB row with the file's post-write mtime/size so the
         //     next scan sees them as identical and does NOT raise a false-positive
@@ -650,47 +632,5 @@ actor EditTransaction {
             ])
             return nil
         }
-    }
-
-    private func acquireRootScope(for fileURLString: String) async throws -> RootScopeHandle? {
-        let roots: [LibraryRoot]
-        do {
-            roots = try await self.rootRepo.fetchAll()
-        } catch {
-            // No scope means the raw write is attempted instead, and its
-            // failure names the file rather than this cause (#492).
-            self.log.warning("edit.root_scope.rootsUnavailable", ["error": String(reflecting: error)])
-            return nil
-        }
-        guard let filePath = URL(string: fileURLString)?.path else { return nil }
-        // Nested sources may overlap (for example, a renewed FLAC subfolder
-        // inside an older read-only music root). Use the closest authorised
-        // folder so its write scope wins regardless of database row order.
-        let matchingRoots = roots.filter {
-            let prefix = $0.path == "/" ? "/" : $0.path + "/"
-            return filePath.hasPrefix(prefix)
-        }
-        guard let root = matchingRoots.max(by: { $0.path.count < $1.path.count }) else { return nil }
-        var isStale = false
-        let rootURL: URL
-        do {
-            rootURL = try URL(
-                resolvingBookmarkData: root.bookmark,
-                options: .withSecurityScope,
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-        } catch {
-            self.log.warning("edit.root_scope.bookmark_unresolvable", [
-                "filePath": filePath,
-                "error": String(reflecting: error),
-            ])
-            return nil
-        }
-        guard let handle = RootScopeHandle(url: rootURL) else {
-            self.log.warning("edit.root_scope.failed", ["filePath": filePath])
-            return nil
-        }
-        return handle
     }
 }

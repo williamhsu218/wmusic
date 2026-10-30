@@ -256,7 +256,8 @@ public struct ContentPane: View {
                     library: self.vm,
                     dataSource: ds,
                     coverArtProvider: self.vm.subsonicCoverArtProvider,
-                    title: L10n.string("Random")
+                    title: L10n.string("Random"),
+                    mode: .random
                 )
             } else {
                 self.subsonicUnavailable

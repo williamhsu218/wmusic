@@ -165,7 +165,7 @@ public struct LyricsPane: View {
                     self.replaceWithLRClibButton
                 }
 
-                if case .synced = self.vm.document {
+                if case .synced = self.vm.document, self.vm.canEditLyrics {
                     LyricsOffsetControl(vm: self.vm)
                 }
 
@@ -188,11 +188,12 @@ public struct LyricsPane: View {
                 .accessibilityLabel(L10n.string("Search lyrics"))
 
                 Button {
-                    self.vm.isEditorPresented = true
+                    self.vm.openEditor()
                 } label: {
                     Image(systemName: "square.and.pencil")
                 }
                 .buttonStyle(.plain)
+                .disabled(!self.vm.canEditLyrics)
                 .help(L10n.string("Edit lyrics (⌘⌥⇧L)"))
                 .accessibilityLabel(L10n.string("Edit lyrics"))
             }

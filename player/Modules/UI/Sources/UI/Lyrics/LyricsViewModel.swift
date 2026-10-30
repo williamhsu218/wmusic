@@ -80,6 +80,9 @@ public final class LyricsViewModel: ObservableObject {
     // MARK: - Internal
 
     private let service: LyricsService
+    private let remoteFetcher: (any RemoteLyricsFetching)?
+    @Published public private(set) var remoteTrack: RemoteLyricsTrack?
+    public var canEditLyrics: Bool { self.currentTrackID != nil }
     private let log = AppLogger.make(.ui)
 
     private var observeTask: Task<Void, Never>?
@@ -99,7 +102,8 @@ public final class LyricsViewModel: ObservableObject {
 
     // MARK: - Init
 
-    public init(service: LyricsService) {
+    public init(service: LyricsService, remoteFetcher: (any RemoteLyricsFetching)? = nil) {
+        self.remoteFetcher = remoteFetcher
         self.service = service
     }
 
@@ -117,6 +121,9 @@ public final class LyricsViewModel: ObservableObject {
     /// Returns `nil` when no lyrics are loaded.
     public var documentSourceLabel: String? {
         switch self.documentSource {
+        case "server":
+            L10n.string("Music Server")
+
         case "embedded":
             L10n.string("Embedded")
 
@@ -141,7 +148,7 @@ public final class LyricsViewModel: ObservableObject {
     }
 
     /// Called whenever the now-playing track changes.  Loads lyrics and wires observation.
-    public func trackDidChange(trackID: Int64?) {
+    public func trackDidChange(trackID: Int64?, remoteTrack: RemoteLyricsTrack? = nil) {
         self.cancelFetch()
         // If the editor is open for a non-playing track, close it before switching context.
         if self.isEditorPresented {
@@ -149,6 +156,7 @@ public final class LyricsViewModel: ObservableObject {
         }
         self.nowPlayingTrackID = nil
         self.currentTrackID = trackID
+        self.remoteTrack = trackID == nil ? remoteTrack : nil
         self.document = nil
         self.documentSource = nil
         self.currentLineIndex = nil
@@ -159,7 +167,10 @@ public final class LyricsViewModel: ObservableObject {
         self.observeTask?.cancel()
         self.positionTask?.cancel()
 
-        guard let trackID else { return }
+        guard let trackID else {
+            if self.remoteTrack != nil { self.fetchIfMissing() }
+            return
+        }
         self.startObserving(trackID: trackID)
         self.loadOffset(trackID: trackID)
         self.fetchIfMissing()
@@ -207,7 +218,9 @@ public final class LyricsViewModel: ObservableObject {
 
     /// Triggers an opt-in online lookup when the current track needs lyrics.
     public func fetchIfMissing() {
-        guard let trackID = currentTrackID, !isFetching else { return }
+        guard !isFetching else { return }
+        if let remoteTrack { self.beginRemoteFetch(remoteTrack, forceOnline: false); return }
+        guard let trackID = currentTrackID else { return }
         self.beginFetch(for: trackID, explicit: false)
     }
 
@@ -215,7 +228,9 @@ public final class LyricsViewModel: ObservableObject {
     /// any existing lyrics regardless of source. Does nothing when online lyrics are not
     /// enabled in Settings or no track is loaded.
     public func forceFetch() {
-        guard let trackID = currentTrackID, !isFetching, lrclibEnabled else { return }
+        guard !isFetching, lrclibEnabled else { return }
+        if let remoteTrack { self.beginRemoteFetch(remoteTrack, forceOnline: true); return }
+        guard let trackID = currentTrackID else { return }
         self.beginFetch(for: trackID, explicit: true)
     }
 
@@ -224,6 +239,35 @@ public final class LyricsViewModel: ObservableObject {
     public func forceFetch(for trackID: Int64) {
         guard !self.isFetching else { return }
         self.beginFetch(for: trackID, explicit: true)
+    }
+
+    private func beginRemoteFetch(_ track: RemoteLyricsTrack, forceOnline: Bool) {
+        guard let remoteFetcher else { return }
+        self.isFetching = true
+        self.fetchMessage = nil
+        let generation = UUID()
+        self.fetchGeneration = generation
+        let onlineEnabled = self.lrclibEnabled
+        self.fetchTask = Task {
+            defer { if self.fetchGeneration == generation { self.isFetching = false } }
+            do {
+                let result = try await remoteFetcher.fetch(track, onlineEnabled: onlineEnabled, forceOnline: forceOnline)
+                try Task.checkCancellation()
+                guard self.fetchGeneration == generation, self.remoteTrack == track else { return }
+                if let result {
+                    self.document = result.document
+                    self.documentSource = result.source
+                    if self.autoShowPane { self.paneVisible = true }
+                } else {
+                    self.fetchMessage = L10n.string("No matching lyrics were found. Check the song title and artist.")
+                }
+            } catch is CancellationError {
+                // The next track owns the pane now.
+            } catch {
+                guard self.fetchGeneration == generation, self.remoteTrack == track else { return }
+                self.fetchMessage = L10n.string("Lyrics could not be retrieved. Check your connection or try again.")
+            }
+        }
     }
 
     private func cancelFetch() {
@@ -280,6 +324,7 @@ public final class LyricsViewModel: ObservableObject {
     /// Opens the lyrics pane (if not already visible) and presents the editor sheet
     /// for the currently observed (now-playing) track.
     public func openEditor() {
+        guard self.canEditLyrics else { return }
         self.paneVisible = true
         self.isEditorPresented = true
     }

@@ -23,7 +23,7 @@ struct SubsonicSongNowPlayingSelectionTests {
             showsSource: false,
             nowPlayingRowID: nil,
             actions: SubsonicSongTableActions(
-                playNow: { _ in },
+                playNow: { _, _ in },
                 loadMore: {},
                 toggleStar: { _ in },
                 setRating: { _, _ in }
@@ -64,6 +64,21 @@ struct SubsonicSongNowPlayingSelectionTests {
         coordinator.syncSelectionToNowPlaying("c")
         #expect(coordinator.tableView?.selectedRow == 2)
         #expect(coordinator.lastNowPlayingRowID == "c")
+    }
+
+    @Test("Changing the playing song preserves the user's scroll position")
+    func doesNotScrollToPlayingSong() {
+        let ids = (0..<100).map { "song-\($0)" }
+        let coordinator = self.makeCoordinator(rowIDs: ids)
+        let table = coordinator.tableView!
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 120))
+        table.frame = NSRect(x: 0, y: 0, width: 500, height: 3600)
+        scroll.documentView = table
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        let before = scroll.contentView.bounds.origin
+        coordinator.syncSelectionToNowPlaying(ids[99])
+        #expect(table.selectedRow == 99)
+        #expect(scroll.contentView.bounds.origin == before)
     }
 
     @Test("An unchanged now-playing track leaves the user's selection alone")

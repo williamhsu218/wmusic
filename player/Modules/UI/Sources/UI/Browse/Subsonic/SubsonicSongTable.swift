@@ -121,8 +121,8 @@ struct SubsonicSongTableRow: Identifiable {
 
 /// Closures wired from `SubsonicSongsView` into the table and its coordinator.
 struct SubsonicSongTableActions {
-    /// Play the songs list starting at `index`.
-    let playNow: (Int) -> Void
+    /// Play an immutable snapshot of the table's displayed rows at `index`.
+    let playNow: ([SubsonicSongTableRow], Int) -> Void
     /// Request the next page of songs.
     let loadMore: () -> Void
     /// Toggle the star state for the given song ID.
@@ -191,6 +191,7 @@ struct SubsonicSongTable: NSViewRepresentable {
         // same ordering bug as TrackTable).
         tableView.autosaveTableColumns = true
         tableView.autosaveName = autosaveName
+        context.coordinator.restoreSort(in: tableView)
         Self.buildHeaderMenu(for: tableView, coordinator: context.coordinator)
 
         let dataSource = SubsonicSongDiffableDataSource(tableView: tableView) { tv, col, _, id in
@@ -229,7 +230,7 @@ struct SubsonicSongTable: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        guard let dataSource = coordinator.dataSource else { return }
+        guard coordinator.dataSource != nil else { return }
 
         // Decide what moved since the last apply (#455). The rows version
         // gates every per-row walk, so a parent re-render with unchanged rows
@@ -250,7 +251,7 @@ struct SubsonicSongTable: NSViewRepresentable {
         case .unchanged:
             break
 
-        case .reconfigure:
+        case .reconfigure, .structural:
             // Same rows, new content (a star or rating moved): refresh the
             // cell-lookup dictionary that the star and text cells read from,
             // then reload the rows whose rendered values actually moved. The
@@ -259,26 +260,7 @@ struct SubsonicSongTable: NSViewRepresentable {
             // and back (#476).
             let changed = Self.changedRowIDs(from: coordinator.rowsByID, to: self.rows)
             coordinator.updateRows(self.rows)
-            Self.reload(rows: changed, dataSource: dataSource, tableView: coordinator.tableView)
-
-        case .structural:
-            coordinator.updateRows(self.rows)
-            // Preserve the existing order for already-loaded songs; append
-            // new songs at the end. Only apply a snapshot when that changed
-            // the list, so a same-set update after a sort costs no apply.
-            let newIDSet = Set(plan.ids ?? [])
-            let currentIDSet = Set(coordinator.applied.ids)
-            let keepIDs = coordinator.applied.ids.filter { newIDSet.contains($0) }
-            let addIDs = self.rows.filter { !currentIDSet.contains($0.id) }.map(\.id)
-            let orderedIDs = keepIDs + addIDs
-            if orderedIDs != coordinator.applied.ids {
-                var snap = NSDiffableDataSourceSnapshot<Int, String>()
-                snap.appendSections([0])
-                snap.appendItems(orderedIDs)
-                dataSource.apply(snap, animatingDifferences: coordinator.hasAppliedInitialSnapshot)
-                coordinator.hasAppliedInitialSnapshot = true
-            }
-            coordinator.applied.ids = orderedIDs
+            coordinator.applyDisplayedRows(reloading: changed)
         }
         // Remember the version; the IDs were set above in the table's order.
         coordinator.applied.rowsVersion = self.rowsVersion
@@ -301,25 +283,6 @@ struct SubsonicSongTable: NSViewRepresentable {
             guard let old = oldRowsByID[row.id], !old.hasSameContent(as: row) else { return nil }
             return row.id
         }
-    }
-
-    /// Reloads the given rows in place, ignoring IDs the snapshot does not
-    /// hold and duplicates. A no-op for an empty list, which is the common
-    /// case: most reconfigure passes move one row. The selection goes back on
-    /// afterwards, since an applied reload drops it.
-    private static func reload(
-        rows changed: [String],
-        dataSource: SubsonicSongDiffableDataSource,
-        tableView: NSTableView?
-    ) {
-        guard !changed.isEmpty else { return }
-        var snapshot = dataSource.snapshot()
-        let existing = Set(snapshot.itemIdentifiers(inSection: 0))
-        var seen = Set<String>()
-        let valid = changed.filter { existing.contains($0) && seen.insert($0).inserted }
-        guard !valid.isEmpty else { return }
-        snapshot.reloadItems(valid)
-        applyPreservingSelection(snapshot, to: dataSource, in: tableView)
     }
 
     // MARK: Column definitions

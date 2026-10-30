@@ -24,18 +24,22 @@ public final class NowPlayingViewModel {
     public private(set) var artwork: NSImage? {
         didSet { self.syncDisplay() }
     }
+
     /// Track title of the current item, or empty string when idle.
     public private(set) var title = "" {
         didSet { self.syncDisplay() }
     }
+
     /// Primary artist of the current item.
     public private(set) var artist = "" {
         didSet { self.syncDisplay() }
     }
+
     /// Album name of the current item.
     public private(set) var album = "" {
         didSet { self.syncDisplay() }
     }
+
     /// Total duration of the current track in seconds.
     public private(set) var duration: TimeInterval = 0
     /// Current playback position in seconds.
@@ -314,6 +318,29 @@ public final class NowPlayingViewModel {
         self.nowPlayingIsLoved = loved
     }
 
+    /// An edit changes presentation, not playback. Keep the decoder, queue,
+    /// position and transport state while refreshing the saved cover and tags.
+    public func refreshMetadata(for tracks: [Track]) async {
+        guard let id = self.nowPlayingTrackID, !self.isPodcast,
+              self.nowPlayingSubsonicSongID == nil, self.nowPlayingRadioStreamURL == nil else { return }
+        let albums = Set(tracks.compactMap(\.albumID))
+        guard let track = tracks.first(where: { $0.id == id })
+            ?? self.currentTrack.flatMap({ $0.albumID.map(albums.contains) == true ? $0 : nil }) else { return }
+        self.metadataTask?.cancel()
+        self.currentTrack = track
+        self.title = track.title ?? L10n.string("Unknown Track")
+        self.nowPlayingAlbumID = track.albumID
+        self.nowPlayingArtistID = track.artistID
+        self.nowPlayingIsLoved = track.loved
+        let generation = self.sourceGeneration
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.resolveMetadata(for: track, generation: generation, notifyTrackChange: false)
+        }
+        self.metadataTask = task
+        await task.value
+    }
+
     // MARK: - Transport commands: the `NowPlayingViewModel` transport extension below
 
     /// Streams are never engine-preloaded, so a restored queue whose
@@ -533,9 +560,19 @@ public extension NowPlayingViewModel {
         defer { self.log.debug("transport.playPause.end", ["ms": -start.timeIntervalSinceNow * 1000]) }
         do {
             let player = self.engine as? QueuePlayer
-            if let player { await player.waitUntilActivated() }
-            let playing = if let player { await player.isPlaying } else { self.isPlaying }
-            let hasQueue = if let player { await !player.queue.items.isEmpty } else { false }
+            if let player {
+                await player.waitUntilActivated()
+            }
+            let playing = if let player {
+                await player.isPlaying
+            } else {
+                self.isPlaying
+            }
+            let hasQueue = if let player {
+                await !player.queue.items.isEmpty
+            } else {
+                false
+            }
             self.log.debug("transport.playPause.start", ["action": playing ? "pause" : "play"])
             if playing {
                 await self.engine.pause()
@@ -642,7 +679,7 @@ public extension NowPlayingViewModel {
     /// Sets shuffle to an explicit value on the queue player.
     func setShuffle(_ on: Bool) async {
         guard let qp = engine as? QueuePlayer else { return }
-        if !(await qp.queue.hasKnownSourceOrder) {
+        if await !(qp.queue.hasKnownSourceOrder) {
             let snapshot = await qp.queue.snapshot()
             if let orderedIDs = self.onResolveLegacyQueueOrder?(snapshot.items, snapshot.currentIndex) {
                 await qp.queue.rebaseSourceOrder(orderedIDs)
@@ -887,13 +924,14 @@ private extension NowPlayingViewModel {
         }
     }
 
-    func resolveMetadata(for track: Track, generation: Int) async {
+    func resolveMetadata(for track: Track, generation: Int, notifyTrackChange: Bool = true) async {
         guard !Task.isCancelled else { return }
         let trackID = track.id
         var resolvedArtist = ""
         var resolvedAlbum = ""
         var resolvedArtwork: NSImage?
         var artworkPath: String?
+        var coverHash = track.coverArtHash
         do {
             // Resolve artist name
             if let artistID = track.artistID {
@@ -912,16 +950,18 @@ private extension NowPlayingViewModel {
                 guard !Task.isCancelled else { return }
                 resolvedAlbum = albumRecord?.title ?? ""
 
-                // Resolve cover art
-                if let hash = track.coverArtHash ?? albumRecord?.coverArtHash {
-                    let artRecord = try await database.read { db in
-                        try CoverArt.fetchOne(db, key: hash)
-                    }
-                    guard !Task.isCancelled else { return }
-                    if let path = artRecord?.path {
-                        artworkPath = path
-                        resolvedArtwork = await ArtworkLoader.shared.image(at: path)
-                    }
+                coverHash = coverHash ?? albumRecord?.coverArtHash
+            }
+
+            // A standalone track can have its own art without an album.
+            if let hash = coverHash {
+                let artRecord = try await database.read { db in
+                    try CoverArt.fetchOne(db, key: hash)
+                }
+                guard !Task.isCancelled else { return }
+                if let path = artRecord?.path {
+                    artworkPath = path
+                    resolvedArtwork = await ArtworkLoader.shared.image(at: path)
                 }
             }
 
@@ -936,11 +976,13 @@ private extension NowPlayingViewModel {
             self.album = resolvedAlbum
             self.artwork = resolvedArtwork
             self.noteDisplayMetadataReady(for: track, generation: generation)
-            await self.postTrackChangeNotification(
-                title: self.title,
-                artist: resolvedArtist,
-                artworkPath: artworkPath
-            )
+            if notifyTrackChange {
+                await self.postTrackChangeNotification(
+                    title: self.title,
+                    artist: resolvedArtist,
+                    artworkPath: artworkPath
+                )
+            }
         } catch {
             if !Task.isCancelled {
                 self.log.error("nowplaying.resolve.failed", ["error": String(reflecting: error)])

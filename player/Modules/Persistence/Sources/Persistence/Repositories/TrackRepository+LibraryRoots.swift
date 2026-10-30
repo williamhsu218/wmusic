@@ -1,11 +1,46 @@
 import Foundation
 import GRDB
 
-extension TrackRepository {
+public extension TrackRepository {
+    /// Renew access without overwriting play counts or other concurrent edits.
+    func setFileBookmark(_ bookmark: Data, for trackID: Int64) async throws {
+        try await self.database.write { db in
+            try db.execute(sql: "UPDATE tracks SET file_bookmark = ? WHERE id = ?", arguments: [bookmark, trackID])
+        }
+    }
+
+    /// Reads only the saved rows covered by the supplied file/folder paths.
+    /// Matching is lexical: an import must never stat unrelated library URLs.
+    func fetchAll(sourcePaths: [String]) async throws -> [Track] {
+        let variants = Array(Set(sourcePaths.flatMap { Self.sourceURLVariants($0) }))
+        guard !variants.isEmpty else { return [] }
+        return try await self.database.read { db in
+            var tracks: [Int64: Track] = [:]
+            // Bound both SQLite's expression depth and argument count when a
+            // legacy library has thousands of individually selected files.
+            for offset in stride(from: 0, to: variants.count, by: 128) {
+                let batch = variants[offset ..< min(offset + 128, variants.count)]
+                let predicate = batch.map { _ in "(file_url = ? OR substr(file_url, 1, length(?)) = ?)" }
+                    .joined(separator: " OR ")
+                let arguments = batch.flatMap { url in
+                    let prefix = url.hasSuffix("/") ? url : url + "/"
+                    return [url, prefix, prefix]
+                }
+                for track in try Track.filter(Column("disabled") == false)
+                    .filter(sql: predicate, arguments: StatementArguments(arguments)).fetchAll(db) {
+                    if let id = track.id {
+                        tracks[id] = track
+                    }
+                }
+            }
+            return tracks.values.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        }
+    }
+
     /// Fetches active tracks belonging to a registered music folder or file.
     /// Root IDs resolve to existing paths: older libraries do not persist a
     /// per-track root foreign key, and nested roots intentionally share songs.
-    public func fetchAll(libraryRootID: Int64, query: String = "") async throws -> [Track] {
+    func fetchAll(libraryRootID: Int64, query: String = "") async throws -> [Track] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return try await self.database.read { db in
             guard let root = try LibraryRoot.fetchOne(db, key: libraryRootID) else {

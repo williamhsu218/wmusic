@@ -86,6 +86,7 @@ actor ScanCoordinator {
     func scan(
         roots: [(url: URL, rootID: Int64)],
         mode: ScanMode,
+        pruneOrphans: Bool = true,
         yield emit: @escaping @Sendable (ScanProgress) -> Void
     ) async {
         let start = ContinuousClock.now
@@ -108,7 +109,7 @@ actor ScanCoordinator {
         // pruning nothing (#481).
         let allTracks: [Track]
         do {
-            allTracks = try await self.trackRepo.fetchAllIncludingDisabled()
+            allTracks = try await self.trackRepo.fetchAll(sourcePaths: roots.map(\.url.standardizedFileURL.path))
         } catch {
             self.log.error("scan.seed_failed", ["error": String(reflecting: error)])
             emit(.error(url: nil, error: error))
@@ -122,22 +123,10 @@ actor ScanCoordinator {
             )))
             return
         }
-        // Normalize roots to filesystem paths with symlinks resolved (e.g.
-        // `/var` → `/private/var`).  Without this, a root URL of
-        // `file:///var/folders/...` never prefix-matches a stored track URL
-        // of `file:///private/var/folders/...` and the seed becomes empty,
-        // disabling removal detection.  We use `realpath(3)` because
-        // `URL.resolvingSymlinksInPath()` only normalizes when the target
-        // file actually exists, which is unreliable for tracks whose files
-        // have been removed since import.
-        let rootPaths = roots.map { Self.canonicalPath($0.url.path) ?? $0.url.path }
-        let scopedEnabledTracks = allTracks.filter { track in
-            guard !track.disabled else { return false }
-            guard let trackURL = URL(string: track.fileURL) else { return false }
-            let trackPath = Self.canonicalPath(trackURL.path) ?? trackURL.path
-            return rootPaths.contains { LibrarySourcePath.contains(filePath: trackPath, rootPath: $0) }
-        }
-        await self.changeDetector.seed(scopedEnabledTracks.map {
+        // Scope the index query to this selection. Saved URLs are matched
+        // lexically in Persistence, so importing a local file cannot touch an
+        // unrelated offline NAS or re-read the whole library's metadata.
+        await self.changeDetector.seed(allTracks.map {
             (url: $0.fileURL, mtime: $0.fileMtime, size: $0.fileSize)
         })
 
@@ -290,16 +279,18 @@ actor ScanCoordinator {
             }
         }
 
-        // Drop album rows no longer referenced by any track — e.g. compilation
-        // albums that regrouped from many split rows into one (#362), so stale
-        // empty albums do not linger after the fix lands. Best-effort.
-        if !Task.isCancelled {
-            do {
-                _ = try await self.albumRepo.pruneOrphans()
-            } catch {
-                // Empty album rows linger in the grid; best effort, but the
-                // reason belongs in the log (#492).
-                self.log.warning("scan.pruneOrphans.failed", ["error": String(reflecting: error)])
+        if pruneOrphans {
+            // Drop album rows no longer referenced by any track — e.g. compilation
+            // albums that regrouped from many split rows into one (#362), so stale
+            // empty albums do not linger after the fix lands. Best-effort.
+            if !Task.isCancelled {
+                do {
+                    _ = try await self.albumRepo.pruneOrphans()
+                } catch {
+                    // Empty album rows linger in the grid; best effort, but the
+                    // reason belongs in the log (#492).
+                    self.log.warning("scan.pruneOrphans.failed", ["error": String(reflecting: error)])
+                }
             }
         }
 
@@ -464,11 +455,7 @@ actor ScanCoordinator {
         var bookmark = existingTrack?.fileBookmark
         if bookmark == nil {
             do {
-                bookmark = try url.bookmarkData(
-                    options: .withSecurityScope,
-                    includingResourceValuesForKeys: nil,
-                    relativeTo: nil
-                )
+                bookmark = try LibraryLocation.bookmark(for: url)
             } catch {
                 // The row is imported without sandbox access, so playing it
                 // later fails on permissions with no trace of this (#492).

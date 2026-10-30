@@ -4,11 +4,11 @@ WMusic 是面向 macOS 本地曲库的 SwiftUI 播放器。`player/` 是从开�
 
 ## 下载
 
-源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.9 (12)**。
+源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.19 (23)**。
 
-下载 `WMusic-1.0.9-macos-arm64.zip`，解压后将 `WMusic.app` 放入 `/Applications`。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件或用户数据库，运行时无需安装 Homebrew。
+下载 `WMusic-1.0.19-macos-arm64.dmg`，打开后将 `WMusic.app` 拖入 Applications。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件、用户数据库或账号凭据，运行时无需安装 Homebrew。
 
-此预编译包要求 **Apple Silicon 和 macOS 27+**：主程序的构建目标为 macOS 15，但本次附带音频库的最低系统版本为 macOS 27。应用采用 ad-hoc 签名，未经过 Apple 公证；其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [GitHub 上的 1.0.9 发布说明](https://github.com/williamhsu218/wmusic/releases/tag/v1.0.9)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
+此预编译包要求 **Apple Silicon 和 macOS 27+**：主程序的构建目标为 macOS 15，但本次附带音频库的最低系统版本为 macOS 27。应用及 DMG 使用 Apple Development 个人团队签名，**尚未经过 Apple 公证**。首次打开可能被 macOS 阻止；确认下载来源后，请自行前往“系统设置 → 隐私与安全性”查看提示并决定是否允许打开。其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [1.0.19 发布说明](docs/releases/v1.0.19.md)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
 
 ## 本地开发
 
@@ -26,7 +26,7 @@ WMusic 是面向 macOS 本地曲库的 SwiftUI 播放器。`player/` 是从开�
 ./script/build_local_app.sh
 ```
 
-该命令构建 Release 候选，将 TagLib、FFmpeg、`fpcalc` 及其依赖装入应用包，保留沙盒权限并使用 ad-hoc 签名。候选固定为 `dist/WMusic.app`，重新构建会替换该候选，不再累积 `dist/previous/`。构建环境需要上节列出的开发依赖，运行成品无需这些 Homebrew 音频库。
+正式构建需要先按 [本机稳定签名](docs/LOCAL_SIGNING.md) 配置 Apple Development 或 Developer ID 签名身份。该命令构建 Release 候选，将 TagLib、FFmpeg、`fpcalc` 及其依赖装入应用包，保留沙盒权限，并用固定身份逐层签名；证书缺失或过期时停止，不退回临时签名。候选固定为 `dist/WMusic.app`，重新构建会替换该候选，不再累积 `dist/previous/`。构建环境需要上节列出的开发依赖，运行成品无需这些 Homebrew 音频库。仅做隔离开发测试时可显式使用 `./script/build_local_app.sh --ad-hoc`，该候选不能覆盖正式安装。
 
 正式版固定安装到 `/Applications/WMusic.app`。候选验收通过后，先正常退出 WMusic，再安装：
 
@@ -35,7 +35,7 @@ WMusic 是面向 macOS 本地曲库的 SwiftUI 播放器。`player/` 是从开�
 open /Applications/WMusic.app
 ```
 
-安装脚本需要 Python 3 和当前用户对 `/Applications` 的写入权限；该位置的正式 WMusic 仍在运行时会拒绝安装，其他路径的隔离测试包不受影响。脚本核对候选的固定身份 `com.willhsu.wmusic.local`、数字版本、ad-hoc 签名与沙盒权限，并拒绝带调试权限的包。暂存应用后逐一比对所有文件的 SHA-256、目录、符号链接与可执行权限，再替换正式版并读回检查。候选与正式版完全一致时直接返回，保留原有回滚。成功安装后刷新正式应用的系统登记；应用图标变更时重启 Dock 以刷新图标缓存。脚本不会启动或强制结束 WMusic。
+安装脚本需要 Python 3 和当前用户对 `/Applications` 的写入权限；该位置的正式 WMusic 仍在运行时会拒绝安装，其他路径的隔离测试包不受影响。脚本核对固定身份 `com.willhsu.wmusic.local`、数字版本、Apple 签名与沙盒权限，并拒绝带调试权限的包。更新时固定签名团队与类型，双向验证新旧应用的签名要求，拒绝回退到临时签名。首次从临时签名迁入稳定签名会单独记录，原凭据仍需一次本机授权迁移。暂存应用后逐一比对所有文件的 SHA-256、目录、符号链接与可执行权限，再替换正式版并读回检查。候选与正式版完全一致时直接返回，保留原有回滚。成功安装后刷新正式应用的系统登记；应用图标变更时重启 Dock 以刷新图标缓存。脚本不会启动或强制结束 WMusic。
 
 每次成功安装只保留一个回滚位置：`.build-logs/install-backups/current-rollback/`。其中 `WMusic.app` 是安装前的正式版，`library.sqlite` 是安装前曲库的 SQLite 在线快照，JSON 文件记录版本与完整文件校验清单。快照包含已提交的 WAL 数据并使用独立的 DELETE 日志模式，真实曲库不会被替换；首次安装没有上一个应用或曲库时会在记录中明确标注。新正式版与回滚快照全部校验通过后才淘汰旧回滚；失败时恢复旧应用，无法自动恢复时保留暂存路径并报错，处理遗留事务前不要再次安装。
 
@@ -45,13 +45,13 @@ open /Applications/WMusic.app
 
 在线歌词默认关闭，可在 Settings → Lyrics 的 **Online lyrics (opt-in)** 中开启：**Fetch missing lyrics online** 使用 LRClib，**Use NetEase Cloud Music as a fallback** 与 **Use Kugou as a fallback** 为备用渠道。已开启的渠道依次尝试 LRClib、网易云音乐、酷狗，只发送歌名、歌手等匹配信息，不需要账号；本地歌词文件、手动编辑和已内嵌的同步歌词保持原有优先级。
 
-目前验收的是本机 Apple Silicon 环境；其他 Mac 的系统兼容性和首次打开流程仍需在对应机器上验证。ad-hoc 包没有 Apple 公证。
+目前验收的是本机 Apple Silicon 环境；其他 Mac 的系统兼容性和首次打开流程仍需在对应机器上验证。当前个人团队签名包尚未经过 Apple 公证。
 
 ## NAS 曲库
 
-在 Settings → Sources 中选择 **NAS Folders**，即可接入群晖等 NAS 的 SMB 音乐共享：
+在 Settings → Sources 中选择 **NAS / Tailscale (SMB)**，即可接入群晖等 NAS 的 SMB 音乐共享。**Music Servers → Add Server** 也可选择这个入口：
 
-1. 输入 NAS 服务器地址或设备名，也可以填写 `smb://nas.example` 或 `smb://nas.example/music`（此处是占位示例，请换成自己的地址）。共享目录可选：既可直接填服务器地址、连接后选择共享，也可填写完整共享路径。点击 **Connect in Finder…**，在 macOS 窗口中选择共享并登录。使用 Tailscale 时，需要当前 Mac 与 NAS 之间的网络已连通。WMusic 不保存 NAS 账户密码；是否记住登录由 macOS 钥匙串处理。
+1. 输入 NAS 的 Tailscale IP、MagicDNS 设备名或局域网地址，也可以填写 `smb://nas.example` 或 `smb://nas.example/music`（此处是占位示例，请换成自己的地址）。共享目录可选：既可直接填服务器地址、连接后选择共享，也可填写完整共享路径。若粘贴 `nas.example:5001` 或 `https://nas.example:5001` 这样的群晖 DSM 网页地址，WMusic 会显示实际 SMB 连接目标，使用标准 SMB 端口 445；显式填写 `smb://` 时保留自定义端口。点击 **Connect in Finder…**，在 macOS 窗口中选择共享并登录。使用 Tailscale 时，当前 Mac 和 NAS 需连接同一 tailnet，NAS 需启用 SMB 并允许该连接。WMusic 不保存 NAS 账户密码；是否记住登录由 macOS 钥匙串处理。
 2. 完成连接后回到 Sources，点击 **Choose NAS Folder…**，选取已挂载共享中的音乐文件夹，授予 WMusic 持续访问权限。已在 Finder 连接的共享可以直接选择文件夹。
 3. 导入的 NAS 文件夹会出现在侧栏 Sources 中，点击即可浏览该文件夹的歌曲；歌曲也会并入现有曲库。WMusic 直接读取共享文件，不复制音频到 Mac。
 
@@ -61,13 +61,18 @@ NAS 断开或目录读取失败时，扫描保留已导入歌曲，不将临时�
 
 Sources 的 **Music Servers** 仍支持 Subsonic/OpenSubsonic 兼容音乐服务，例如 NAS 上的 Navidrome；填写服务的 HTTP(S) 地址和账户信息即可浏览、串流其曲库。群晖 DSM 网页地址和 `smb://` 共享地址分别使用各自入口。本轮新增连接流程针对 SMB；其他已挂载的文件共享仍可通过 Settings → Library → Add Folder 添加。
 
-目前通过源码、隔离数据库与候选应用验证，尚未连接用户的群晖实机验收。
+通过 Tailscale 连接 Navidrome 时，在 **Music Servers** 填写音乐服务本身的 HTTP(S) 地址与端口，使用 Navidrome 账号；DSM 网页管理地址和 SMB 共享地址仍使用各自入口。应用为 Tailscale 地址与 MagicDNS 配置了 HTTP 连接例外，公网连接继续遵循 ATS 策略。
+
+旧的 ad-hoc 构建会随重建改变身份，造成保存的钥匙串授权失效；普通自签证书也不能解决隐藏分区仍按构建摘要识别的问题。新的正式构建流程固定 Apple 签名团队与类型，并检查更新连续性。初次迁移、切换账户或系统安全策略要求重新认证时，来源页仍提供 **Unlock Saved Credential…**。后台检查不会持续弹出钥匙串密码窗口。已成功读取的凭据只在本次进程内缓存，持久保存仍使用 macOS 钥匙串。
+
+**Music Servers → Songs** 首次读取整个曲库并保存固定列表。切换页面或重启后沿用已保存列表；只有手动刷新才检查音乐变化。刷新完整成功后才更新列表，保留原有歌曲顺序并追加新歌曲；读取失败时继续保留原列表。**Random** 使用独立的随机列表。点击列标题进行排序后，双击或右键播放会从所选歌曲开始，按当前显示顺序建立队列；排序在切页和重启后保留，播放高亮不会自动滚动列表。
 
 ## 目录
 
 - `player/`：播放器源码与其原始 Apache-2.0 许可、第三方声明；[来源与本地改动](player/UPSTREAM.md)。
 - `script/build_and_run.sh`：构建并运行工作区开发版本。
-- `script/build_local_app.sh`：可重复构建独立、ad-hoc 签名的本机应用。
+- `script/build_local_app.sh`：使用固定签名身份构建独立的本机应用。
+- `script/signing_policy.py`：配置签名身份、检查证书和更新身份连续性；不保存私钥。
 - `script/install_local_app.sh`：固定安装正式版并维护唯一应用与曲库回滚快照。
 - `script/check_publish_privacy.py`：检查源码、文档与 Git 历史中的网络地址。
 - `dist/`：本机构建候选的输出目录。

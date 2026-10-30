@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftSonic
 
 // MARK: - SubsonicError
@@ -37,6 +38,13 @@ public enum SubsonicError: Error, Sendable {
     public var isCredentialMissing: Bool {
         if case let .keychain(status, _) = self {
             return status == errSecItemNotFound
+        }
+        return false
+    }
+
+    public var isCredentialAuthorizationRequired: Bool {
+        if case let .keychain(status, _) = self {
+            return [errSecInteractionNotAllowed, errSecInteractionRequired, errSecAuthFailed, errSecUserCanceled].contains(status)
         }
         return false
     }

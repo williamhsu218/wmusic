@@ -140,6 +140,7 @@ public actor QueuePlayer: Transport {
     /// that `play(…)` is in the middle of replacing, causing the wrong track to load
     /// and — in the worst case — two pumps running simultaneously.
     private var activeReplaceCount = 0
+    private var loadGeneration = 0
 
     // MARK: - Armed boundary state
 
@@ -708,6 +709,8 @@ public actor QueuePlayer: Transport {
     }
 
     private func loadAndPlay(item: QueueItem, autoPlay: Bool = true) async throws {
+        self.loadGeneration &+= 1
+        let generation = self.loadGeneration
         self.loadedItemID = nil
         if let pending = self.pendingResume, pending.itemID != item.id {
             self.pendingResume = nil
@@ -772,16 +775,18 @@ public actor QueuePlayer: Transport {
             do {
                 url = try await resolver.localFileURL(serverID: serverID, songID: songID)
             } catch {
+                guard generation == self.loadGeneration else { throw CancellationError() }
                 self.log.error(
                     "queueplayer.subsonic.resolve.failed",
                     ["serverID": serverID, "songID": songID, "error": String(reflecting: error)]
                 )
                 throw PlaybackError.bookmarkResolutionFailed(trackID: item.trackID, underlying: error)
             }
-        } else if item.bookmark != nil {
-            // Attempt per-file bookmark first.
+        } else if let bookmark = await self.localBookmark(for: item) {
+            // Restored queues omit the in-memory bookmark; recover the current
+            // file grant from the library before falling back to a root.
             do {
-                url = try item.resolvedURL()
+                url = try bookmark.resolve()
                 resolvedFromPerFileBookmark = true
             } catch {
                 self.log.warning(
@@ -826,9 +831,11 @@ public actor QueuePlayer: Transport {
                 url.stopAccessingSecurityScopedResource()
             }
         }
+        guard generation == self.loadGeneration else { throw CancellationError() }
 
         // Fetch track metadata (for NowPlaying).
         let track = await self.nowPlayingTrack(item.trackID)
+        guard generation == self.loadGeneration else { throw CancellationError() }
         self.emitCurrentTrack(track)
 
         // ADR-087: load the track's CUE markers. Fewer than two is inert
@@ -850,7 +857,9 @@ public actor QueuePlayer: Transport {
         self.currentMarkers = fetched.count >= 2 ? fetched : []
         self.markerContinuation?.yield(self.currentMarkers)
 
+        guard generation == self.loadGeneration else { throw CancellationError() }
         try await self.engine.load(url, replayGain: self.replayGain(for: item, track: track))
+        guard generation == self.loadGeneration else { throw CancellationError() }
         self.loadedItemID = item.id
         // Drop the RAII handle so the root scope is released here rather than
         // waiting for the function to return (matches the pre-RAII timing).
@@ -1150,6 +1159,8 @@ public actor QueuePlayer: Transport {
         self.stateContinuation?.yield(.loading)
         do {
             try await self.loadAndPlay(item: next)
+        } catch is CancellationError {
+            return
         } catch {
             await self.skipMissingFileAndContinue(failedItem: next, error: error)
         }
@@ -1229,6 +1240,8 @@ public actor QueuePlayer: Transport {
             do {
                 try await self.loadAndPlay(item: next)
                 return
+            } catch is CancellationError {
+                return
             } catch {
                 item = next
                 loadError = error
@@ -1306,9 +1319,9 @@ public actor QueuePlayer: Transport {
         var rootScope: RootScopeHandle? = nil
         let url: URL
 
-        if item.bookmark != nil {
+        if let bookmark = await self.localBookmark(for: item) {
             do {
-                url = try item.resolvedURL()
+                url = try bookmark.resolve()
                 resolvedFromPerFileBookmark = true
             } catch {
                 // Per-file bookmark stale/invalid — fall back to root scope.
@@ -1646,8 +1659,7 @@ public actor QueuePlayer: Transport {
                 // Acquire (and memoise) the scope for the matching root so the
                 // sandbox grants `fileExists` access to files inside it.
                 if let root = scopedRoots.first(where: {
-                    let prefix = $0.path == "/" ? "/" : $0.path + "/"
-                    return path.hasPrefix(prefix)
+                    Self.rootPath($0.path, contains: path)
                 }), handles[root.path] == nil {
                     var stale = false
                     do {
@@ -1700,6 +1712,24 @@ public actor QueuePlayer: Transport {
         self.trackIDContinuation?.yield((trackID: tid, albumID: aid))
     }
 
+    /// Queue persistence deliberately drops `bookmark`. Rehydrate only the
+    /// item being opened, so a large restored queue stays cheap to load.
+    /// Older v2 queues also embedded a bookmark in `playableSource`; retain it
+    /// as a fallback if the library row is no longer available.
+    func localBookmark(for item: QueueItem) async -> BookmarkBlob? {
+        guard case let .localBookmark(savedData) = item.playableSource else { return nil }
+        if let bookmark = item.bookmark { return bookmark }
+        do {
+            let track = try await self.trackRepo.fetch(id: item.trackID)
+            if let data = track.fileBookmark, !data.isEmpty {
+                return BookmarkBlob(data: data)
+            }
+        } catch {
+            self.log.warning("queueplayer.bookmark.trackLookupFailed", ["trackID": item.trackID])
+        }
+        return savedData.isEmpty ? nil : BookmarkBlob(data: savedData)
+    }
+
     /// Finds the library root that contains `fileURLString`, resolves its
     /// security-scoped bookmark, starts accessing the scope, and returns an
     /// RAII handle whose `deinit` releases the scope.  Caller binds to a
@@ -1721,15 +1751,25 @@ public actor QueuePlayer: Transport {
         guard let filePath = URL(string: fileURLString)?.path else {
             return nil
         }
-        // Use a directory-boundary-safe prefix check: append "/" so that a root at
-        // "/Users/chris/Music" does NOT falsely match "/Users/chris/Music2/song.mp3".
-        guard let root = roots.first(where: {
-            let prefix = $0.path == "/" ? "/" : $0.path + "/"
-            return filePath.hasPrefix(prefix)
-        }) else {
-            self.log.warning("queueplayer.root.no_match", ["filePath": filePath])
-            return nil
+        let candidates = roots.filter { Self.rootPath($0.path, contains: filePath) }
+            .sorted { $0.path.count > $1.path.count }
+        for root in candidates {
+            if let handle = await self.acquireRootScope(root) { return handle }
         }
+        self.log.warning("queueplayer.root.no_access", ["candidateCount": candidates.count])
+        return nil
+    }
+
+    /// Library roots can be individually imported files as well as folders.
+    /// Match exact files and directory boundaries without touching the volume.
+    static func rootPath(_ root: String, contains file: String) -> Bool {
+        guard !root.isEmpty else { return false }
+        var path = root
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return file == path || file.hasPrefix(path == "/" ? "/" : path + "/")
+    }
+
+    private func acquireRootScope(_ root: LibraryRoot) async -> RootScopeHandle? {
         var isStale = false
         let rootURL: URL
         do {

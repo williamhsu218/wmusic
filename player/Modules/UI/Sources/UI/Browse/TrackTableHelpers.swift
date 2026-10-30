@@ -273,15 +273,20 @@ final class TrackDiffableDataSource: NSTableViewDiffableDataSource<Int, Int64> {
 
     // MARK: - Drag-reorder (intra-table)
 
-    /// Validate a drop: only allow intra-table reorder when `onMove` is set.
+    /// Internal drags reorder; Finder drags import through the owning view.
     @objc func tableView(
         _ tableView: NSTableView,
         validateDrop info: any NSDraggingInfo,
         proposedRow row: Int,
         proposedDropOperation dropOperation: NSTableView.DropOperation
     ) -> NSDragOperation {
-        guard self.onMove != nil,
-              info.draggingSource as? NSTableView === tableView else { return [] }
+        guard info.draggingSource as? NSTableView === tableView else {
+            guard self.coordinator?.parent.onDropFiles != nil,
+                  !FileDrop.urls(from: info.draggingPasteboard).isEmpty else { return [] }
+            tableView.setDropRow(-1, dropOperation: .on)
+            return .copy
+        }
+        guard self.onMove != nil else { return [] }
         // Only allow drop between rows, not onto a row.
         if dropOperation == .on {
             tableView.setDropRow(row, dropOperation: .above)
@@ -296,8 +301,14 @@ final class TrackDiffableDataSource: NSTableViewDiffableDataSource<Int, Int64> {
         row: Int,
         dropOperation: NSTableView.DropOperation
     ) -> Bool {
-        guard let onMove = self.onMove,
-              info.draggingSource as? NSTableView === tableView else { return false }
+        guard info.draggingSource as? NSTableView === tableView else {
+            guard let receive = self.coordinator?.parent.onDropFiles else { return false }
+            let urls = FileDrop.urls(from: info.draggingPasteboard)
+            guard !urls.isEmpty else { return false }
+            receive(urls)
+            return true
+        }
+        guard let onMove = self.onMove else { return false }
 
         // Collect the dragged row indices by looking up each pasteboard item's
         // track-ID string and finding its current index in the snapshot.

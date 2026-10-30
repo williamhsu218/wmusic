@@ -49,6 +49,58 @@ public actor MetadataEditService {
 
     // MARK: - Public API
 
+    /// Returns only files whose saved sandbox grant needs renewal for this
+    /// edit. Local-only artwork/rating changes never request disk access.
+    public func filesNeedingWriteAccess(trackIDs: [Int64], patch: TrackTagPatch) async throws -> [URL] {
+        guard patch.touchesFileTags || (UserDefaults.standard.bool(forKey: "metadata.embedCoverArt") && patch.coverArt != nil) else { return [] }
+        let roots = try await self.rootRepo.fetchAll()
+        var needed: [URL] = []
+        for id in trackIDs {
+            let track = try await self.trackRepo.fetch(id: id)
+            guard let url = URL(string: track.fileURL), url.isFileURL else { throw EditError.trackNotFound(id) }
+            let scopes = RootScopeHandle.acquire(for: track, roots: roots)
+            defer { withExtendedLifetime(scopes) {} }
+            do {
+                _ = try url.checkResourceIsReachable()
+                if !FileManager.default.isWritableFile(atPath: url.path) {
+                    let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+                    if let mode = attrs[.posixPermissions] as? Int, mode & 0o222 == 0 {
+                        throw EditError.readOnlyFile(url)
+                    }
+                    needed.append(url)
+                }
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+                [CocoaError.fileReadNoPermission.rawValue, CocoaError.fileWriteNoPermission.rawValue].contains(error.code) {
+                // Lost sandbox access is recoverable by selecting this file;
+                // an offline/missing file retains its actual I/O error.
+                needed.append(url)
+            }
+        }
+        return needed
+    }
+
+    /// A native file selection renews the file bookmark directly. It is an
+    /// editing grant, not a library source: no new root, watcher or scan.
+    public func authorizeEditing(_ urls: [URL], trackIDs: [Int64]) async throws {
+        let tracks = try await self.readTracks(ids: trackIDs)
+        for url in urls {
+            guard let track = tracks.first(where: {
+                URL(string: $0.fileURL).map { LibrarySourcePath.lexical($0.path) == LibrarySourcePath.lexical(url.path) } == true
+            }), let id = track.id else {
+                throw EditError.fileWriteFailed(url, "Choose the original audio file being edited.")
+            }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            guard FileManager.default.isWritableFile(atPath: url.path) else { throw EditError.readOnlyFile(url) }
+            let bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+            try await self.trackRepo.setFileBookmark(bookmark, for: id)
+        }
+    }
+
     /// The track's CUE markers (ADR-087), position-sorted; empty when the
     /// track has none or the read fails. Read-only surface for the editor.
     public func markers(trackID: Int64) async -> [TrackMarker] {
@@ -153,6 +205,11 @@ public actor MetadataEditService {
             return
         }
 
+        let currentTrack = try await self.trackRepo.fetchOne(fileURL: entry.fileURL)
+        let rootGrants = try await self.rootRepo.fetchAll()
+        let activeScopes = currentTrack.map { RootScopeHandle.acquire(for: $0, roots: rootGrants) } ?? []
+        defer { withExtendedLifetime(activeScopes) {} }
+
         // Restore original tags to the file
         let originalTags = snapshot.toTrackTags()
         try await Task.detached(priority: .userInitiated) {
@@ -164,6 +221,7 @@ public actor MetadataEditService {
             if let track = try await self.trackRepo.fetchOne(fileURL: entry.fileURL) {
                 var reverted = track
                 reverted.userEdited = false
+                reverted.fileBookmark = try LibraryLocation.bookmark(for: url)
                 reverted.updatedAt = Int64(Date().timeIntervalSince1970)
                 try await self.trackRepo.update(reverted)
             }
@@ -261,6 +319,16 @@ public actor MetadataEditService {
         return byID
     }
 
+    /// Artwork chosen in WMusic takes priority over embedded artwork when
+    /// reopening the editor, including in explicitly selected cache-only mode.
+    public func storedArtworkData(trackID: Int64) async throws -> Data? {
+        let track = try await self.trackRepo.fetch(id: trackID)
+        guard let hash = track.coverArtHash,
+              let art = try await CoverArtRepository(database: self.database).fetch(hash: hash) else { return nil }
+        let url = URL(fileURLWithPath: art.path)
+        return try await Task.detached(priority: .utility) { try Data(contentsOf: url) }.value
+    }
+
     /// Reads the current `TrackTags` from disk for `trackID`.
     public func readTags(trackID: Int64) async throws -> TrackTags {
         let track = try await self.trackRepo.fetch(id: trackID)
@@ -273,11 +341,7 @@ public actor MetadataEditService {
             return try await SecurityScope.withAccess(bookmarkData, onStaleBookmark: { [self] freshURL in
                 // Renew and persist the stale per-file bookmark while we still hold access.
                 do {
-                    let fresh = try freshURL.bookmarkData(
-                        options: .withSecurityScope,
-                        includingResourceValuesForKeys: nil,
-                        relativeTo: nil
-                    )
+                    let fresh = try LibraryLocation.bookmark(for: freshURL)
                     var updated = track
                     updated.fileBookmark = fresh
                     try await self.trackRepo.update(updated)

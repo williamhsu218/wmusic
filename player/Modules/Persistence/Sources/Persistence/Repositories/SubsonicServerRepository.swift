@@ -295,7 +295,8 @@ public struct SubsonicServerRepository: Sendable {
         }
     }
 
-    /// Fetches a cached metadata entry, or `nil` if absent / stale (>7 days).
+    /// The fixed song catalog is replaced only by an explicit refresh. Other
+    /// browse metadata retains the existing seven-day expiry policy.
     public func fetchCache(
         serverID: UUID,
         entityKind: String,
@@ -308,7 +309,7 @@ public struct SubsonicServerRepository: Sendable {
                 sql: """
                 SELECT payload_json FROM subsonic_metadata_cache
                 WHERE server_id = ? AND entity_kind = ? AND entity_id = ?
-                  AND fetched_at > ?
+                  AND (entity_kind = 'songs.catalog.v1' OR fetched_at > ?)
                 """,
                 arguments: [serverID.uuidString, entityKind, entityID, staleCutoff]
             )
@@ -326,13 +327,16 @@ public struct SubsonicServerRepository: Sendable {
         self.log.debug("subsonic.cache.cleared", ["serverID": serverID.uuidString])
     }
 
-    /// Deletes cache entries older than 7 days across all servers.
+    /// Deletes transient cache entries older than 7 days across all servers.
     /// Call once on app launch.
     public func pruneStaleCache() async throws {
         let cutoff = Date().timeIntervalSince1970 - 7 * 86400
         let deleted = try await self.database.write { db -> Int in
             try db.execute(
-                sql: "DELETE FROM subsonic_metadata_cache WHERE fetched_at < ?",
+                sql: """
+                DELETE FROM subsonic_metadata_cache
+                WHERE fetched_at < ? AND entity_kind != 'songs.catalog.v1'
+                """,
                 arguments: [cutoff]
             )
             return db.changesCount

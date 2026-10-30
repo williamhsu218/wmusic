@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Persistence
 import SwiftUI
@@ -96,6 +97,99 @@ struct TrackTableDragTests {
         coordinator.updateRows([self.makeRow(id: 1, fileURL: "file:///tmp/a.flac")])
         #expect(coordinator.fileURL(forTrackID: 999) == nil)
     }
+
+    @Test("The native table accepts Finder files over rows and empty space")
+    func acceptsFinderDrop() {
+        let coordinator = self.makeCoordinator()
+        let table = NSTableView()
+        let source = TrackDiffableDataSource(tableView: table) { _, _, _, _ in NSTableCellView() }
+        source.coordinator = coordinator
+        var received: [URL] = []
+        coordinator.parent.onDropFiles = { received = $0 }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let url = URL(fileURLWithPath: "/tmp/拖放 单曲.wav")
+        board.writeObjects([url as NSURL])
+        let drag = FixtureDraggingInfo(pasteboard: board)
+        for row in [0, 5] {
+            #expect(source.tableView(table, validateDrop: drag, proposedRow: row, proposedDropOperation: .on) == .copy)
+            #expect(source.tableView(table, acceptDrop: drag, row: row, dropOperation: .on))
+            #expect(received == [url])
+        }
+    }
+
+    @Test("Same-table drags keep reorder precedence and never import a file")
+    func keepsReorderPrecedence() {
+        let coordinator = self.makeCoordinator()
+        let table = NSTableView()
+        let source = TrackDiffableDataSource(tableView: table) { _, _, _, _ in NSTableCellView() }
+        source.coordinator = coordinator
+        var imported = false
+        coordinator.parent.onDropFiles = { _ in imported = true }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.writeObjects([URL(fileURLWithPath: "/tmp/song.wav") as NSURL])
+        let drag = FixtureDraggingInfo(pasteboard: board, source: table)
+        #expect(source.tableView(table, validateDrop: drag, proposedRow: 0, proposedDropOperation: .above).isEmpty)
+        source.onMove = { _, _ in }
+        #expect(source.tableView(table, validateDrop: drag, proposedRow: 0, proposedDropOperation: .above) == .move)
+        #expect(!imported)
+    }
+}
+
+@MainActor
+private final class FixtureDraggingInfo: NSObject, NSDraggingInfo {
+    let draggingPasteboard: NSPasteboard
+    let draggingSource: Any?
+    var draggingDestinationWindow: NSWindow? {
+        nil
+    }
+
+    var draggingSourceOperationMask: NSDragOperation {
+        [.copy, .move]
+    }
+
+    var draggingLocation: NSPoint {
+        .zero
+    }
+
+    var draggedImageLocation: NSPoint {
+        .zero
+    }
+
+    nonisolated var draggedImage: NSImage? {
+        nil
+    }
+
+    var draggingSequenceNumber: Int {
+        1
+    }
+
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight {
+        .none
+    }
+
+    init(pasteboard: NSPasteboard, source: Any? = nil) {
+        self.draggingPasteboard = pasteboard
+        self.draggingSource = source
+    }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    override nonisolated func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? {
+        nil
+    }
+
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(
+        options enumOpts: NSDraggingItemEnumerationOptions,
+        for view: NSView?,
+        classes classArray: [AnyClass],
+        searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+        using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {}
 }
 
 // MARK: - ColumnAutosaveConventionTests

@@ -27724,6 +27724,330 @@
           }
         }
       }
+    },
+    "Allow Editing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Áĺĺóŵ Éđíţíñĝ one"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许编辑"
+          }
+        }
+      }
+    },
+    "Allow WMusic to read this server's saved password or API key in the macOS Keychain" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Áĺĺóŵ ŴḾúšíç ţó ŕéáđ ţĥíš šéŕvéŕ'š šávéđ ƥáššŵóŕđ óŕ ÁƤÍ ķéý íñ ţĥé ḿáçÓŠ Ķéýçĥáíñ one two three four five six"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 WMusic 从 macOS 钥匙串读取此服务器已保存的密码或 API 密钥"
+          }
+        }
+      }
+    },
+    "Choose the original audio file to allow saving your changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çĥóóšé ţĥé óŕíĝíñáĺ áúđíó ƒíĺé ţó áĺĺóŵ šávíñĝ ýóúŕ çĥáñĝéš. one two three four"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择正在编辑的原音频文件，以允许保存更改。"
+          }
+        }
+      }
+    },
+    "Could not add %@: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çóúĺđ ñóţ áđđ %@: %@ one two"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加 %@：%@"
+          }
+        }
+      }
+    },
+    "DSM ports 5000 and 5001 open the web interface. Shared music files use SMB on port 445 instead." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ĐŠḾ ƥóŕţš 5000 áñđ 5001 óƥéñ ţĥé ŵéƀ íñţéŕƒáçé. Šĥáŕéđ ḿúšíç ƒíĺéš úšé ŠḾƁ óñ ƥóŕţ 445 íñšţéáđ. one two three four five six seven"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSM 的 5000、5001 端口用于网页管理，音乐共享文件通过 SMB 的 445 端口连接。"
+          }
+        }
+      }
+    },
+    "Enter a LAN or Tailscale IP, MagicDNS name, or Synology DSM address. A share name is optional." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éñţéŕ á ĹÁÑ óŕ Ţáíĺšçáĺé ÍƤ, ḾáĝíçĐÑŠ ñáḿé, óŕ Šýñóĺóĝý ĐŠḾ áđđŕéšš. Á šĥáŕé ñáḿé íš óƥţíóñáĺ. one two three four five six seven"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入内网或 Tailscale IP、MagicDNS 设备名或群晖 DSM 地址。共享目录可不填写。"
+          }
+        }
+      }
+    },
+    "For Tailscale, connect this Mac and your NAS to the same tailnet, then use the NAS Tailscale IP or MagicDNS name. Enable SMB on the NAS." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ƒóŕ Ţáíĺšçáĺé, çóññéçţ ţĥíš Ḿáç áñđ ýóúŕ ÑÁŠ ţó ţĥé šáḿé ţáíĺñéţ, ţĥéñ úšé ţĥé ÑÁŠ Ţáíĺšçáĺé ÍƤ óŕ ḾáĝíçĐÑŠ ñáḿé. Éñáƀĺé ŠḾƁ óñ ţĥé ÑÁŠ. one two three four five six seven eight nine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Tailscale 时，请将此 Mac 和 NAS 连接到同一 tailnet，再填写 NAS 的 Tailscale IP 或 MagicDNS 设备名，并在 NAS 上启用 SMB。"
+          }
+        }
+      }
+    },
+    "Import Failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Íḿƥóŕţ Ƒáíĺéđ one"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入失败"
+          }
+        }
+      }
+    },
+    "Music Server (Subsonic / Navidrome)" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ḿúšíç Šéŕvéŕ (Šúƀšóñíç / Ñávíđŕóḿé) one two three"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐服务器（Subsonic / Navidrome）"
+          }
+        }
+      }
+    },
+    "NAS / Tailscale (SMB)" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ÑÁŠ / Ţáíĺšçáĺé (ŠḾƁ) one two"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NAS / Tailscale（SMB）"
+          }
+        }
+      }
+    },
+    "Refresh the server's song list" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ŕéƒŕéšĥ ţĥé šéŕvéŕ'š šóñĝ ĺíšţ one two three"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新服务器歌曲列表"
+          }
+        }
+      }
+    },
+    "SMB connection: %@" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ŠḾƁ çóññéçţíóñ: %@ one two"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SMB 连接：%@"
+          }
+        }
+      }
+    },
+    "The saved credential is still locked. Unlock it when you are ready; your stored password has not been changed." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ţĥé šávéđ çŕéđéñţíáĺ íš šţíĺĺ ĺóçķéđ. Úñĺóçķ íţ ŵĥéñ ýóú áŕé ŕéáđý; ýóúŕ šţóŕéđ ƥáššŵóŕđ ĥáš ñóţ ƀééñ çĥáñĝéđ. one two three four five six seven"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的凭据仍被锁定。你可以稍后解锁，原有密码未被更改。"
+          }
+        }
+      }
+    },
+    "The server repeated a song page. Refresh to retry." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ţĥé šéŕvéŕ ŕéƥéáţéđ á šóñĝ ƥáĝé. Ŕéƒŕéšĥ ţó ŕéţŕý. one two three four"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器重复返回同一页歌曲，请刷新后重试。"
+          }
+        }
+      }
+    },
+    "Unlock Saved Credential…" : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úñĺóçķ Šávéđ Çŕéđéñţíáĺ… one two"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁已保存的凭据…"
+          }
+        }
+      }
+    },
+    "Unlock the saved credential to connect. Background checks will not open Keychain password dialogs." : {
+      "localizations" : {
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úñĺóçķ ţĥé šávéđ çŕéđéñţíáĺ ţó çóññéçţ. Ɓáçķĝŕóúñđ çĥéçķš ŵíĺĺ ñóţ óƥéñ Ķéýçĥáíñ ƥáššŵóŕđ đíáĺóĝš. one two three four five six seven"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请解锁已保存的凭据后连接。后台检查不会弹出钥匙串密码窗口。"
+          }
+        }
+      }
+    },
+    "Music Server" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐服务器"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music Server"
+          }
+        }
+      }
+    },
+    "Retry server lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新获取服务器歌词"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry server lyrics"
+          }
+        }
+      }
+    },
+    "Lyrics could not be retrieved. Check your connection or try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法获取歌词，请检查连接或重试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lyrics could not be retrieved. Check your connection or try again."
+          }
+        }
+      }
+    },
+    "No lyrics on this server. Enable online lyrics in Settings to search other sources." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器没有此歌曲的歌词。可在设置中启用在线歌词，搜索其他来源。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No lyrics on this server. Enable online lyrics in Settings to search other sources."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -24,6 +24,8 @@ import uuid
 
 BUNDLE_ID = "com.willhsu.wmusic.local"
 root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "script"))
+import signing_policy
 home = Path.home()
 applications = Path("/Applications")
 args = sys.argv[2:]
@@ -104,16 +106,13 @@ def validate_app(path):
     if not executable.is_file() or not os.access(executable, os.X_OK):
         fail(f"Missing executable: {executable}")
     run("codesign", "--verify", "--deep", "--strict", str(path))
-    signature = subprocess.run(["codesign", "-dvv", str(path)], capture_output=True)
-    details = signature.stderr.decode(errors="replace")
-    if signature.returncode or f"Identifier={BUNDLE_ID}" not in details.splitlines() or "Signature=adhoc" not in details.splitlines():
-        fail(f"Expected the local ad-hoc signature and identifier: {path}")
+    signing = signing_policy.signature(path)
     entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", str(path)))
     if entitlements.get("com.apple.security.app-sandbox") is not True:
         fail(f"App Sandbox is missing: {path}")
     if entitlements.get("com.apple.security.get-task-allow") is True:
         fail(f"The app has the Debug get-task-allow entitlement: {path}")
-    return {key: info[key] for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion")}
+    return {**{key: info[key] for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion")}, "signing": signing}
 
 
 def sha256(path):
@@ -274,13 +273,19 @@ try:
     except FileExistsError:
         fail(f"Another install or interrupted install owns {lock}; inspect it before retrying")
     (lock / "owner.txt").write_text(f"pid={os.getpid()}\n")
+    previous_info = None
     if installed.exists() or installed.is_symlink():
-        validate_app(installed)
+        previous_info = validate_app(installed)
         previous_files = manifest(installed)
         if previous_files == candidate_files:
             print(f"Already current: {installed}")
             print(f"Existing rollback preserved: {rollback}")
             raise AlreadyCurrent()
+    if not fixture_mode:
+        signing_policy.check_configured(candidate_info["signing"])
+    signing_transition = signing_policy.check_update(
+        installed, candidate, previous_info["signing"] if previous_info else None,
+        candidate_info["signing"], fixture=fixture_mode)
     def icon_identity(app):
         if not app.exists():
             return None
@@ -311,6 +316,7 @@ try:
         "created_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "installed_app": str(installed), "installed_version": candidate_info,
         "previous_app_present": previous_files is not None, "database": database,
+        "signing_transition": signing_transition,
     }
     write_json(next_rollback / "installation.json", metadata)
     write_json(next_rollback / "installed-app-files.json", candidate_files)

@@ -158,6 +158,78 @@ struct LibraryScannerTests {
 
     // MARK: - Scanning
 
+    @Test("Saved source matching follows a cached symlink target after the source becomes unavailable")
+    func sourceMatchingUsesCachedPath() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let target = folder.appendingPathComponent("target")
+        let alias = folder.appendingPathComponent("alias")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+        let bookmark = try LibraryLocation.bookmark(for: alias)
+        let root = LibraryRoot(path: alias.path, bookmark: bookmark, addedAt: 1)
+        try FileManager.default.removeItem(at: target)
+        #expect(LibrarySourcePath.contains(filePath: target.appendingPathComponent("song.flac").path, root: root))
+        #expect(!LibrarySourcePath.contains(filePath: folder.appendingPathComponent("other/song.flac").path, root: root))
+    }
+
+    @Test("A selected source import never resolves or marks unrelated broken bookmarks")
+    func selectedSourceSkipsOtherBookmarks() async throws {
+        let db = try await makeDB()
+        let scanner = LibraryScanner(database: db)
+        let selected = try await scanner.addRoot(sampleLibraryURL)
+        let unrelated = try await LibraryRootRepository(database: db).upsert(LibraryRoot(
+            path: "/synthetic/unavailable/source", bookmark: Data([1, 2, 3]), addedAt: 1
+        ))
+        var errors = 0
+        for await event in try await scanner.scan(rootIDs: [#require(selected.id)]) {
+            if case .error = event {
+                errors += 1
+            }
+        }
+        #expect(errors == 0)
+        #expect(try await scanner.roots().first { $0.id == unrelated.id }?.isInaccessible == false)
+        #expect(try await PendingMaintenanceRepository(database: db).hasRequest(task: PendingMaintenance.Task.fullRescan))
+    }
+
+    @Test("read-only audio imports with persistent root and track bookmarks")
+    func readOnlyAudioPersistsAccess() async throws {
+        let db = try await makeDB()
+        let scanner = LibraryScanner(database: db)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let audio = folder.appendingPathComponent("只读 歌曲.mp3")
+        try FileManager.default.copyItem(
+            at: sampleLibraryURL.appendingPathComponent("Artist A/Album One/01 - First Track.mp3"), to: audio
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: audio.path)
+        #expect(!FileManager.default.isWritableFile(atPath: audio.path))
+        // Reproduce the original failure before exercising the recovery path.
+        #expect(throws: (any Error).self) {
+            try audio.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+
+        try await scanner.addRoot(audio)
+        for await _ in await scanner.scan(mode: .full) {}
+        let root = try #require(try await scanner.roots().first)
+        let track = try #require(try await TrackRepository(database: db).fetchAll().first)
+        let bookmark = try #require(track.fileBookmark)
+        #expect(try LibraryLocation.resolve(root.bookmark).url.resolvingSymlinksInPath().path == audio.resolvingSymlinksInPath().path)
+        let resolved = try LibraryLocation.resolve(bookmark).url
+        let handle = try FileHandle(forReadingFrom: resolved)
+        defer { try? handle.close() }
+        #expect(try handle.read(upToCount: 16)?.isEmpty == false)
+
+        // A new scanner reuses the persisted sources without picker access.
+        let restarted = LibraryScanner(database: db)
+        for await _ in await restarted.scan(mode: .quick) {}
+        try await restarted.addRoot(audio)
+        #expect(try await restarted.roots().first?.id == root.id)
+        #expect(try await TrackRepository(database: db).fetchAll().map(\.id) == [track.id])
+        #expect(try FileManager.default.attributesOfItem(atPath: audio.path)[.posixPermissions] as? Int == 0o444)
+    }
+
     @Test("scan with no roots finishes immediately")
     func scanWithNoRootsFinishes() async throws {
         let db = try await makeDB()
@@ -368,14 +440,18 @@ struct LibraryScannerTests {
         let stream = await scanner.scan(mode: .full)
         var iterator = stream.makeAsyncIterator()
         while let event = await iterator.next() {
-            if case .started = event { break }
+            if case .started = event {
+                break
+            }
         }
 
         do {
             try await scanner.removeRoot(id: rootID)
             Issue.record("a running scan must prevent source removal")
         } catch let error as LibraryError {
-            if case .scanAlreadyInProgress = error {} else { throw error }
+            if case .scanAlreadyInProgress = error {} else {
+                throw error
+            }
         }
         await scanner.waitForScanToFinish()
         try await scanner.removeRoot(id: rootID)
@@ -405,8 +481,12 @@ struct LibraryScannerTests {
         var sourceMoved = false
         for await event in await scanner.scan(mode: .full) {
             if case let .error(_, error as LibraryError) = event,
-               case .sourceMoved = error { sourceMoved = true }
-            if case let .finished(value) = event { summary = value }
+               case .sourceMoved = error {
+                sourceMoved = true
+            }
+            if case let .finished(value) = event {
+                summary = value
+            }
         }
         #expect(sourceMoved)
         #expect(try await trackRepo.count() == 1)
@@ -495,6 +575,8 @@ struct LibraryScannerTests {
         await scanner.handleFSChange(urls: [audio])
         let tracks = try await TrackRepository(database: db).fetchAllIncludingDisabled()
         #expect(tracks.count == 1)
+        // Swift Testing's call macro cannot infer rethrows from a key path.
+        // swiftformat:disable:next preferKeyPath
         #expect(tracks.allSatisfy { $0.disabled })
         #expect(try await scanner.roots().first?.isInaccessible == false)
     }

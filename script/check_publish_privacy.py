@@ -51,7 +51,7 @@ def main():
     args = parser.parse_args()
     failures = set()
     checked = set()
-    paths = git("ls-files", "-z").decode().split("\0")
+    paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").decode().split("\0")
     for path in filter(in_scope, filter(None, paths)):
         if list(violations(path, (ROOT / path).read_bytes())):
             failures.add(("working tree", path))

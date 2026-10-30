@@ -23,6 +23,9 @@ public extension LibraryViewModel {
         let items = songs.map { QueueItem.makeSubsonic(from: $0, serverID: serverID) }
         do {
             try await qp.play(items: items, startingAt: safeIndex, shuffle: self.nowPlaying.shuffleOn)
+        } catch is CancellationError {
+            // A newer click superseded this remote download.
+            return
         } catch {
             let title = songs[safeIndex].title
             self.playbackErrorMessage = L10n.string("Could not play \"\(title)\" from this server.")
@@ -80,6 +83,8 @@ public extension LibraryViewModel {
         let queueItems = hits.map { QueueItem.makeSubsonic(from: $0.song, serverID: $0.serverID) }
         do {
             try await qp.play(items: queueItems, startingAt: safeIndex, shuffle: self.nowPlaying.shuffleOn)
+        } catch is CancellationError {
+            return
         } catch {
             let title = hits[safeIndex].song.title
             self.playbackErrorMessage = L10n.string("Could not play \"\(title)\" from this server.")

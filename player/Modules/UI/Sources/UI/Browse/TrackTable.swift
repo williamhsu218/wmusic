@@ -100,6 +100,7 @@ public struct TrackTable: NSViewRepresentable {
     let onMove: ((IndexSet, Int) -> Void)?
     var onScroll: ((CGFloat) -> Void)?
     var isPlaying = false
+    var onDropFiles: (([URL]) -> Void)?
     @AppStorage("appearance.rowDensity") private var rowDensity = "spacious"
 
     // MARK: NSViewRepresentable
@@ -137,9 +138,9 @@ public struct TrackTable: NSViewRepresentable {
             tableView.setDraggingSourceOperationMask(.copy, forLocal: true)
         }
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
-        if self.onMove != nil {
-            tableView.registerForDraggedTypes([.string])
-        }
+        // The AppKit table is the hit destination over both rows and empty
+        // space. A SwiftUI onDrop on the window cannot reliably receive these.
+        tableView.registerForDraggedTypes([.string, .fileURL])
 
         tableView.delegate = coordinator
         tableView.doubleAction = #selector(TrackTableCoordinator.doubleClickAction(_:))

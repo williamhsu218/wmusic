@@ -14,6 +14,10 @@ struct NASFoldersSettingsView: View {
         self.vm.networkFolders
     }
 
+    private var connection: NetworkShareConnection? {
+        try? NetworkShareConnection(self.addressText)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -36,9 +40,26 @@ struct NASFoldersSettingsView: View {
                         .textFieldStyle(.roundedBorder)
                         .textContentType(.URL)
                         .autocorrectionDisabled(true)
-                        .help(L10n.string("Enter a LAN IP, Tailscale IP, or hostname. A share name is optional."))
+                        .help(L10n.string("Enter a LAN or Tailscale IP, MagicDNS name, or Synology DSM address. A share name is optional."))
                         .accessibilityIdentifier(A11y.SettingsIDs.nasAddress)
                         Text(localized: "Use a LAN IP, Tailscale IP, or device name, with or without smb://. You can choose the shared folder after connecting.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let connection = self.connection {
+                            Text(localized: "SMB connection: \(connection.url.absoluteString)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .accessibilityIdentifier(A11y.SettingsIDs.nasConnectionTarget)
+                            if connection.usesDSMWebAddress {
+                                Text(localized: "DSM ports 5000 and 5001 open the web interface. Shared music files use SMB on port 445 instead.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Text(localized: "For Tailscale, connect this Mac and your NAS to the same tailnet, then use the NAS Tailscale IP or MagicDNS name. Enable SMB on the NAS.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -164,7 +185,7 @@ struct NASFoldersSettingsView: View {
 
     private func connect() {
         do {
-            self.open(try NetworkShareAddress.connectionURL(for: self.addressText))
+            self.open(try NetworkShareConnection(self.addressText).url)
         } catch {
             self.message = nil
             self.error = L10n.string("Enter a server IP or hostname, optionally followed by a shared folder. Use SMB for music files and enter credentials only in the macOS connection window.")

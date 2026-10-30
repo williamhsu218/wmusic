@@ -12,7 +12,7 @@ struct SubsonicServerStoreReadOnlyTests {
     private func makeStore() async throws -> (SubsonicServerStore, SubsonicServerRepository) {
         let db = try await Persistence.Database(location: .inMemory)
         let repo = SubsonicServerRepository(database: db)
-        return (SubsonicServerStore(repository: repo), repo)
+        return (SubsonicServerStore(repository: repo, keychainService: "wmusic.tests.readonly.\(UUID().uuidString)"), repo)
     }
 
     private func makeDTO(name: String = "Home") -> SubsonicServerDTO {

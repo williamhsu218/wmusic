@@ -12,11 +12,11 @@ struct SourcesSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker(L10n.string("Source Type"), selection: self.$kind) {
-                Text(localized: "NAS Folders").tag(MusicSourceKind.nasFolders)
+                Text(localized: "NAS / Tailscale (SMB)").tag(MusicSourceKind.nasFolders)
                 Text(localized: "Music Servers").tag(MusicSourceKind.musicServers)
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 400)
+            .frame(maxWidth: 480)
             .padding(16)
             .help(L10n.string("Choose shared music files on a NAS or a Subsonic-compatible streaming service"))
             .accessibilityIdentifier(A11y.SettingsIDs.sourceType)
@@ -24,7 +24,7 @@ struct SourcesSettingsView: View {
             if self.kind == .nasFolders {
                 NASFoldersSettingsView()
             } else if let vm = self.subsonicViewModel {
-                SubsonicSettingsView(viewModel: vm)
+                SubsonicSettingsView(viewModel: vm, onAddNAS: { self.kind = .nasFolders })
             } else {
                 ContentUnavailableView(
                     L10n.string("Sources Unavailable"), systemImage: "server.rack",

@@ -88,23 +88,6 @@ public extension LibraryViewModel {
         }
     }
 
-    /// Handles a drag-and-drop of URLs onto the main window.
-    ///
-    /// Playlist files (`.m3u`, `.m3u8`, `.pls`, `.xspf`, `.cue`) are routed to
-    /// ``PlaylistImportService``; audio files/directories go to the scanner.
-    func addDroppedURLs(_ urls: [URL]) async {
-        guard scanner != nil else { return }
-        let playlistExts: Set = ["m3u", "m3u8", "pls", "xspf", "cue"]
-        let playlists = urls.filter { playlistExts.contains($0.pathExtension.lowercased()) }
-        let audio = urls.filter { !playlistExts.contains($0.pathExtension.lowercased()) }
-        if !audio.isEmpty {
-            await self.addURLs(audio)
-        }
-        if !playlists.isEmpty {
-            await self.importDroppedPlaylists(playlists)
-        }
-    }
-
     /// Removes a library root by its database ID.
     ///
     /// Does not delete files from disk.
@@ -244,17 +227,45 @@ public extension LibraryViewModel {
     /// Public so the App layer's E2E fixture seeding (ADR-079) can add a
     /// library root without driving `NSOpenPanel`; the pickers above route
     /// through here too.
-    func addURLs(_ urls: [URL]) async {
-        guard let scanner else { return }
+    @discardableResult
+    func addURLs(_ urls: [URL]) async -> [URL] {
+        guard let scanner else { return [] }
+        var added: [URL] = []
+        var rootIDs: Set<Int64> = []
+        var failures: [String] = []
         for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
             do {
-                try await scanner.addRoot(url)
+                let root = try await scanner.addRoot(url)
+                if let id = root.id {
+                    rootIDs.insert(id)
+                }
+                added.append(url)
             } catch {
                 self.log.error("library.addRoot.failed", ["url": url.path, "error": String(reflecting: error)])
+                failures.append(L10n.string("Could not add \(url.lastPathComponent): \(error.localizedDescription)"))
             }
         }
+        if !failures.isEmpty {
+            self.importErrorMessage = failures.joined(separator: "\n")
+        }
+        // A rejected drop must not scan unrelated sources or look successful
+        // by returning a previously indexed track from the same path.
+        guard !added.isEmpty else { return [] }
         await self.refreshRoots()
-        self.triggerScan()
+        // A running scan has already captured its roots. Every picker/drop
+        // must start a pass after its roots are saved, including concurrent
+        // drops that resume while another import starts the next scan.
+        repeat {
+            await self.scanTask?.value
+        } while self.isScanning
+        self.triggerScan(mode: .quick, rootIDs: rootIDs)
+        return added
     }
 
     internal func triggerScan() {
@@ -292,13 +303,16 @@ public extension LibraryViewModel {
         self.triggerScan(mode: mode)
     }
 
-    internal func triggerScan(mode: ScanMode, isStartup: Bool = false, knownTrackCount: Int? = nil) {
+    internal func triggerScan(mode: ScanMode, isStartup: Bool = false, knownTrackCount: Int? = nil, rootIDs: Set<Int64>? = nil) {
         guard let scanner else { return }
         guard !self.isScanning else {
             self.log.debug("scan.trigger.skipped", ["mode": "\(mode)", "reason": "in-flight"])
             return
         }
-        self.log.debug("scan.trigger", ["mode": "\(mode)"])
+        self.log.debug(
+            "scan.trigger",
+            ["mode": "\(mode)", "scope": rootIDs == nil ? "library" : "selection", "selectedRoots": rootIDs?.count ?? 0]
+        )
         self.activeScanIsStartup = isStartup
         self.scanStartedWithPopulatedLibrary = (knownTrackCount ?? -1) > 0
         self.isInitialScan = knownTrackCount == 0
@@ -341,7 +355,7 @@ public extension LibraryViewModel {
             }
             self.isInitialScan = trackCount == 0
             self.scanStartedWithPopulatedLibrary = trackCount > 0
-            let stream = await scanner.scan(mode: mode)
+            let stream = await scanner.scan(mode: mode, rootIDs: rootIDs)
             for await event in stream {
                 self.handleScanEvent(event)
             }

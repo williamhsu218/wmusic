@@ -376,8 +376,9 @@ struct TagWriterTests {
         let (file, folder) = try tempCopyInOwnFolder(of: "sample.mp3")
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        let staged = try TagWriter().stageCopy(of: file)
-        defer { try? FileManager.default.removeItem(at: staged) }
+        let stagedCopy = try TagWriter().stageCopy(of: file)
+        let staged = stagedCopy.url
+        defer { try? FileManager.default.removeItem(at: stagedCopy.directory ?? staged) }
 
         #expect(staged.deletingLastPathComponent().path == folder.path, "same folder, so the same volume")
         #expect(staged.lastPathComponent.hasPrefix("."), "hidden, so a scan walks past it")
@@ -387,7 +388,7 @@ struct TagWriterTests {
     /// #511: a file added through "Add Files…" is writable inside a folder the
     /// process cannot write, so the system temporary directory stays as the
     /// fallback rather than the first choice.
-    @Test func stagedCopyFallsBackToTheTemporaryDirectoryWhenNoSiblingFits() throws {
+    @Test func stagedCopyUsesSameVolumeReplacementDirectoryWhenNoSiblingFits() throws {
         let (file, folder) = try tempCopyInOwnFolder(of: "sample.mp3")
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
@@ -395,11 +396,15 @@ struct TagWriterTests {
         }
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
 
-        let staged = try TagWriter().stageCopy(of: file)
-        defer { try? FileManager.default.removeItem(at: staged) }
+        let stagedCopy = try TagWriter().stageCopy(of: file)
+        let staged = stagedCopy.url
+        defer { try? FileManager.default.removeItem(at: stagedCopy.directory ?? staged) }
 
         #expect(staged.deletingLastPathComponent().path != folder.path, "no sibling could be created")
-        #expect(staged.path.hasPrefix(FileManager.default.temporaryDirectory.path))
+        #expect(stagedCopy.directory != nil)
+        let sourceVolume = try #require(file.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? AnyHashable)
+        let stagedVolume = try #require(staged.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? AnyHashable)
+        #expect(stagedVolume == sourceVolume)
         #expect(FileManager.default.contentsEqual(atPath: file.path, andPath: staged.path))
     }
 
@@ -435,8 +440,8 @@ struct TagWriterTests {
             try TagWriter().write(tags, to: file)
             Issue.record("the parent folder should prevent atomic replacement")
         } catch {
-            #expect(error.localizedDescription.contains("Add Folder"))
-            #expect(error.localizedDescription.contains("folder containing these tracks"))
+            #expect(error.localizedDescription.contains(folder.lastPathComponent))
+            #expect(!error.localizedDescription.contains("Add Folder"))
         }
         #expect(try Data(contentsOf: file) == original)
     }

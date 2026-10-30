@@ -18,10 +18,28 @@ struct LyricsPlaybackDriver: ViewModifier {
     @ObservedObject var lyricsVM: LyricsViewModel
     let nowPlaying: NowPlayingViewModel
 
+    private struct Identity: Equatable {
+        let localID: Int64?
+        let serverID: UUID?
+        let songID: String?
+    }
+
+    private var identity: Identity {
+        Identity(localID: self.nowPlaying.nowPlayingTrackID,
+                 serverID: self.nowPlaying.nowPlayingSubsonicServerID,
+                 songID: self.nowPlaying.nowPlayingSubsonicSongID)
+    }
+
     func body(content: Content) -> some View {
         content
-            .onChange(of: self.nowPlaying.nowPlayingTrackID, initial: true) { _, trackID in
-                self.lyricsVM.trackDidChange(trackID: trackID)
+            .onChange(of: self.identity, initial: true) { _, identity in
+                let remote: RemoteLyricsTrack?
+                if let serverID = identity.serverID, let songID = identity.songID {
+                    remote = RemoteLyricsTrack(serverID: serverID, songID: songID,
+                                               artist: self.nowPlaying.artist, title: self.nowPlaying.title,
+                                               album: self.nowPlaying.album, duration: self.nowPlaying.duration)
+                } else { remote = nil }
+                self.lyricsVM.trackDidChange(trackID: identity.localID, remoteTrack: remote)
             }
             .onChange(of: self.nowPlaying.position, initial: true) { _, position in
                 self.lyricsVM.positionDidChange(position)

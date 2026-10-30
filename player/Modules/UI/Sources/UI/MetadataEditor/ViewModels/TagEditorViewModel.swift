@@ -96,7 +96,14 @@ public final class TagEditorViewModel: ObservableObject {
     @Published public var enabledFields: Set<FieldKey> = []
 
     /// New art chosen by the user (file/paste/fetch/drop). Nil = no change.
-    @Published public var pendingArtData: Data?
+    @Published public var pendingArtData: Data? {
+        didSet {
+            if self.pendingArtData != nil {
+                self.artworkCleared = false
+            }
+        }
+    }
+
     /// Existing art loaded from the file at open time, shown when `pendingArtData` is nil.
     @Published public private(set) var existingArtData: Data?
     /// True when the user explicitly clicked Remove to delete existing art.
@@ -190,9 +197,10 @@ public final class TagEditorViewModel: ObservableObject {
                 ])
             }
         }
-        guard !allTags.isEmpty else { return }
         self.loadedTagsByID = tagsByID
-        self.populate(from: allTags)
+        if !allTags.isEmpty {
+            self.populate(from: allTags)
+        }
         // Stored (DB-table) lyrics win over the file tag — see the LyricsMode
         // extension for why the file tag alone under-reports.
         let storedLyrics = await self.service.storedLyricsText(ids: self.trackIDs)
@@ -226,20 +234,31 @@ public final class TagEditorViewModel: ObservableObject {
         let art = allTags.first?.coverArt.first { $0.pictureType == 3 }
             ?? allTags.first?.coverArt.first
         self.existingArtData = art?.data
+        if let firstID = self.trackIDs.first {
+            do {
+                if let stored = try await self.service.storedArtworkData(trackID: firstID) {
+                    self.existingArtData = stored
+                }
+            } catch {
+                self.log.warning("tagEditor.storedArtwork.readFailed", ["trackID": firstID, "error": String(reflecting: error)])
+            }
+        }
     }
 
     // MARK: - Save
 
     /// Builds a patch from edited fields and applies it.
-    public func save() async {
+    @discardableResult
+    public func save() async -> Bool {
         self.isSaving = true
         self.lastError = nil
         defer { self.isSaving = false }
 
         let patch = self.buildPatch()
-        guard !patch.isEmpty else { return }
+        guard !patch.isEmpty else { return true }
 
         do {
+            guard try await self.ensureWriteAccess(for: patch) else { return false }
             let editID = try await self.service.edit(
                 trackIDs: self.trackIDs,
                 patch: patch
@@ -247,9 +266,11 @@ public final class TagEditorViewModel: ObservableObject {
             self.lastEditID = editID
             self.didSave = true
             self.log.debug("tag_editor.saved", ["count": self.trackIDs.count])
+            return true
         } catch {
             self.lastError = error.localizedDescription
             self.log.error("tag_editor.save.failed", ["error": String(reflecting: error)])
+            return false
         }
     }
 

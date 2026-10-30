@@ -303,11 +303,13 @@ public enum A11y {
         public static let sourceType = "settings.sources.type"
         public static let nasAddress = "settings.sources.nas.address"
         public static let nasConnect = "settings.sources.nas.connect"
+        public static let nasConnectionTarget = "settings.sources.nas.connectionTarget"
         public static let nasChooseFolder = "settings.sources.nas.chooseFolder"
         public static let nasRescan = "settings.sources.nas.rescan"
         public static let nasReconnect = "settings.sources.nas.reconnect"
         public static let addServer = "settings.sources.addServer"
         public static let addServerEmpty = "settings.sources.addServer.empty"
+        public static let addNASServer = "settings.sources.addServer.nas"
 
         /// Visualizer
         public static let vizSensitivity = "settings.visualizer.sensitivity"

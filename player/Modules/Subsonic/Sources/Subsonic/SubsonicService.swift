@@ -136,6 +136,7 @@ public actor SubsonicService {
     // MARK: - State
 
     private var clients: [UUID: ClientEntry] = [:]
+    private var credentialErrors: [UUID: SubsonicError] = [:]
     private let store: SubsonicServerStore
     private let log = AppLogger.make(.subsonic)
     private var (capabilityStream, capabilityContinuation) = AsyncStream<UUID>.makeStream()
@@ -166,6 +167,7 @@ public actor SubsonicService {
         // transient credential-read failure on one server cannot take down the
         // healthy ones (previously `self.clients = [:]` wiped the whole pool).
         self.clients = self.clients.filter { liveIDs.contains($0.key) }
+        self.credentialErrors = self.credentialErrors.filter { liveIDs.contains($0.key) }
 
         var built = 0
         for server in servers {
@@ -194,6 +196,7 @@ public actor SubsonicService {
     /// Removes the client for a deleted server.
     public func removeClient(for serverID: UUID) {
         self.clients.removeValue(forKey: serverID)
+        self.credentialErrors.removeValue(forKey: serverID)
         self.log.debug("subsonic.service.client.remove", ["id": serverID.uuidString])
     }
 
@@ -319,6 +322,16 @@ public actor SubsonicService {
         try await self.withClient(serverID) { try await $0.getRandomSongs(size: size) }
     }
 
+    /// OpenSubsonic's empty-query search pages through the complete catalog.
+    public func getSongs(serverID: UUID, count: Int = 500, offset: Int = 0) async throws -> [Song] {
+        try await self.withClient(serverID) {
+            let result = try await $0.search3(
+                "", artistCount: 0, albumCount: 0, songCount: count, songOffset: offset
+            )
+            return result.song ?? []
+        }
+    }
+
     public func getSongsByGenre(
         serverID: UUID,
         genre: String,
@@ -358,6 +371,28 @@ public actor SubsonicService {
                 albumCount: albumCount,
                 songCount: songCount
             )
+        }
+    }
+
+    // MARK: - Lyrics
+
+    public func getLyricsBySongId(serverID: UUID, id: String) async throws -> LyricsList {
+        let caps = try await self.loadCapabilities(serverID: serverID)
+        guard caps.supportsLyricsBySongId else { return LyricsList() }
+        do {
+            return try await self.withCapabilityGatedClient(serverID, feature: "songLyrics") {
+                try await $0.getLyricsBySongId(id: id)
+            }
+        } catch let SubsonicError.transport(error) where isCapabilityLie(error) {
+            return LyricsList()
+        }
+    }
+
+    public func getLyrics(serverID: UUID, artist: String, title: String) async throws -> SwiftSonic.Lyrics? {
+        do {
+            return try await self.withClient(serverID) { try await $0.getLyrics(artist: artist, title: title) }
+        } catch let SubsonicError.transport(error) where isCapabilityLie(error) {
+            return nil
         }
     }
 
@@ -486,6 +521,7 @@ public actor SubsonicService {
 
     private func requireClient(_ serverID: UUID) throws -> SwiftSonicClient {
         guard let entry = self.clients[serverID] else {
+            if let error = self.credentialErrors[serverID] { throw error }
             throw SubsonicError.unknownServer(serverID)
         }
         return entry.client
@@ -581,7 +617,13 @@ public actor SubsonicService {
     }
 
     private func buildClient(for server: SubsonicServer) async throws {
-        let secret = try await self.store.secret(for: server.id)
+        let secret: String
+        do {
+            secret = try await self.store.secret(for: server.id)
+        } catch let error as SubsonicError {
+            self.credentialErrors[server.id] = error
+            throw error
+        }
 
         let config: ServerConfiguration
         switch server.authKind {
@@ -633,6 +675,7 @@ public actor SubsonicService {
             client: client,
             capabilities: existing?.capabilities
         )
+        self.credentialErrors.removeValue(forKey: server.id)
     }
 
     // MARK: - Test hooks

@@ -6,9 +6,8 @@ import SwiftUI
 
 /// Per-server Songs destination (ADR-035 step 10).
 ///
-/// Subsonic has no global "all songs" endpoint, so the un-filtered list is
-/// a shuffled sample fetched via `getRandomSongs`. Refresh reseeds the
-/// sample; the table lazy-loads further pages as the user scrolls.
+/// Songs loads the complete OpenSubsonic catalog in pages and caches it.
+/// The separate Random destination retains the shuffled sample behavior.
 ///
 /// When `library.searchQuery` is non-empty the view switches to multi-source
 /// search results — songs aggregated across every enabled Subsonic server
@@ -19,6 +18,7 @@ public struct SubsonicSongsView: View {
     @ObservedObject public var library: LibraryViewModel
     public let coverArtProvider: SubsonicCoverArtProvider?
     public let title: String
+    public let mode: SubsonicSongsViewModel.Mode
 
     @StateObject private var vm: SubsonicSongsViewModel
     @ObservedObject private var search: SubsonicMultiSourceSearchViewModel
@@ -29,19 +29,22 @@ public struct SubsonicSongsView: View {
         library: LibraryViewModel,
         dataSource: any SubsonicBrowseDataSource,
         coverArtProvider: SubsonicCoverArtProvider?,
-        title: String? = nil
+        title: String? = nil,
+        mode: SubsonicSongsViewModel.Mode = .catalog
     ) {
         self.serverID = serverID
         self.library = library
         self.coverArtProvider = coverArtProvider
         self.title = title ?? L10n.string("Songs")
+        self.mode = mode
         self._vm = StateObject(
             wrappedValue: SubsonicSongsViewModel(
                 serverID: serverID,
                 dataSource: dataSource,
                 cache: library.subsonicMetadataCache,
                 annotations: library.subsonicAnnotations,
-                serverName: library.subsonicServers.first { $0.id == serverID }?.name ?? ""
+                serverName: library.subsonicServers.first { $0.id == serverID }?.name ?? "",
+                mode: mode
             )
         )
         // Safe: `subsonicSearch` is always non-nil whenever this view is
@@ -82,13 +85,15 @@ public struct SubsonicSongsView: View {
                     Label(L10n.string("Refresh"), systemImage: "arrow.clockwise")
                 }
                 .disabled(self.vm.isLoading || self.isSearching)
-                .help(self.isSearching ? L10n.string("Refresh is disabled during search") : L10n.string("Reshuffle the sample"))
+                .help(self.isSearching
+                    ? L10n.string("Refresh is disabled during search")
+                    : self.mode == .random
+                        ? L10n.string("Reshuffle the sample")
+                        : L10n.string("Refresh the server's song list"))
             }
         }
         .task(id: self.serverID) {
-            if self.vm.songs.isEmpty {
-                await self.vm.load()
-            }
+            await self.vm.load()
         }
         // The row owner needs the server's display name, and the sidebar list
         // it comes from may load, or be renamed, after this view appears.
@@ -120,8 +125,8 @@ public struct SubsonicSongsView: View {
                 showsSource: false,
                 nowPlayingRowID: self.nowPlayingRowID,
                 actions: SubsonicSongTableActions(
-                    playNow: { index in
-                        let songs = self.vm.songs
+                    playNow: { displayedRows, index in
+                        let songs = displayedRows.map(\.song)
                         let sid = self.serverID
                         Task {
                             await self.library.play(
@@ -181,8 +186,8 @@ public struct SubsonicSongsView: View {
                     showsSource: true,
                     nowPlayingRowID: self.nowPlayingRowID,
                     actions: SubsonicSongTableActions(
-                        playNow: { index in
-                            let hits = self.search.songs
+                        playNow: { displayedRows, index in
+                            let hits = displayedRows.map { SubsonicSongHit(serverID: $0.serverID, serverName: $0.serverName, song: $0.song) }
                             Task {
                                 await self.library.play(
                                     subsonicMultiSource: hits, startingAt: index

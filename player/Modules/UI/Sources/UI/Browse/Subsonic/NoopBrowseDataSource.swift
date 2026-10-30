@@ -28,6 +28,10 @@ struct NoopBrowseDataSource: SubsonicBrowseDataSource {
         throw SubsonicBrowseError.dataSourceUnavailable
     }
 
+    func getSongs(serverID _: UUID, count _: Int, offset _: Int) async throws -> [Song] {
+        throw SubsonicBrowseError.dataSourceUnavailable
+    }
+
     func getSongsByGenre(
         serverID _: UUID, genre _: String, count _: Int, offset _: Int
     ) async throws -> [Song] {

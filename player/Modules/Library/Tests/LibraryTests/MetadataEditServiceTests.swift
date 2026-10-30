@@ -6,6 +6,42 @@ import Testing
 
 @Suite("MetadataEditService")
 struct MetadataEditServiceTests {
+    @Test("Editing authorization renews only the bookmark, without adding a source or changing playback data")
+    func authorizationDoesNotImport() async throws {
+        let db = try await self.makeDatabase()
+        let file = try self.tempMP3()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = try await self.insertTrack(in: db, fileURL: file.absoluteString)
+        let before = try await TrackRepository(database: db).fetch(id: id)
+        let service = try MetadataEditService(database: db)
+
+        try await service.authorizeEditing([file], trackIDs: [id])
+
+        let after = try await TrackRepository(database: db).fetch(id: id)
+        #expect(after.fileBookmark != nil)
+        var expected = before
+        expected.fileBookmark = after.fileBookmark
+        #expect(after == expected)
+        #expect(try await LibraryRootRepository(database: db).fetchAll().isEmpty)
+        #expect(try await service.filesNeedingWriteAccess(trackIDs: [id], patch: TrackTagPatch(title: "Edit")).isEmpty)
+    }
+
+    @Test("Read-only audio remains available for database-only edits without requesting write access")
+    func localEditsDoNotNeedFileAccess() async throws {
+        let db = try await self.makeDatabase()
+        let file = try self.tempMP3()
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+            try? FileManager.default.removeItem(at: file)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+        let id = try await self.insertTrack(in: db, fileURL: file.absoluteString)
+        let service = try MetadataEditService(database: db)
+        #expect(try await service.filesNeedingWriteAccess(trackIDs: [id], patch: TrackTagPatch(rating: 4)).isEmpty)
+        await #expect(throws: EditError.self) {
+            try await service.filesNeedingWriteAccess(trackIDs: [id], patch: TrackTagPatch(title: "Edit"))
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeDatabase() async throws -> Persistence.Database {
@@ -243,6 +279,28 @@ struct MetadataEditServiceTests {
         #expect(album.coverArtHash == track.coverArtHash, "and the album the grid draws")
         let after = try modificationDate(of: tmp)
         #expect(after == before, "the audio file was never rewritten")
+    }
+
+    @Test("Removing cached artwork clears both the track and a fully selected album immediately")
+    func removeArtworkClearsSavedLinks() async throws {
+        let db = try await self.makeDatabase()
+        let file = try self.tempMP3()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let (trackID, albumID) = try await self.insertAlbumTrack(in: db, fileURL: file.absoluteString)
+        let tx = try self.makeTransaction(db: db)
+        var added = TrackTagPatch()
+        added.coverArt = .some(Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(repeating: 0x42, count: 64))
+        try await tx.execute(patch: added, trackIDs: [trackID], embedCoverArt: false)
+        #expect(try await TrackRepository(database: db).fetch(id: trackID).coverArtHash != nil)
+
+        var removed = TrackTagPatch()
+        removed.coverArt = .some(nil)
+        try await tx.execute(patch: removed, trackIDs: [trackID], embedCoverArt: false)
+
+        #expect(try await TrackRepository(database: db).fetch(id: trackID).coverArtHash == nil)
+        let album = try await AlbumRepository(database: db).fetch(id: albumID)
+        #expect(album.coverArtHash == nil && album.coverArtPath == nil)
+        #expect(try await MetadataEditService(database: db).storedArtworkData(trackID: trackID) == nil)
     }
 
     /// #472: a rating carries no file tag either, so it is a database-only edit.

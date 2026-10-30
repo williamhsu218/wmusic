@@ -39,14 +39,28 @@ public enum LibraryLocation: Sendable {
     ]
 
     /// Creates a security-scoped, app-scoped bookmark for `url`.
+    /// Prefer editing access, but a read-only file must still be importable
+    /// and playable. Finder can grant read access to a file whose permissions
+    /// prevent creating a read-write bookmark (Cocoa error 256).
     ///
     /// - Throws: If the bookmark cannot be created (e.g. the URL is inaccessible).
-    public static func bookmark(for url: URL) throws -> Data {
-        try url.bookmarkData(
-            options: .withSecurityScope,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
+    public static func bookmark(
+        for url: URL,
+        includingResourceValuesForKeys keys: Set<URLResourceKey>? = nil
+    ) throws -> Data {
+        do {
+            return try url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: keys,
+                relativeTo: nil
+            )
+        } catch {
+            return try url.bookmarkData(
+                options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                includingResourceValuesForKeys: keys,
+                relativeTo: nil
+            )
+        }
     }
 
     /// Resolves `bookmark` back to a URL and reports whether the bookmark is stale.

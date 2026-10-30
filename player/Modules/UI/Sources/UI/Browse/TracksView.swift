@@ -39,6 +39,7 @@ public struct TracksView: View {
     /// on drop with SwiftUI-style `(source, destination)` index sets.
     public var onMove: ((IndexSet, Int) -> Void)?
     public var onScroll: ((CGFloat) -> Void)?
+    public var onDropFiles: (([URL]) -> Void)?
 
     /// Reorder is only coherent in the baseline (unsorted) order, so it is
     /// suspended while a temporary column sort is active on a manual-order view.
@@ -78,7 +79,8 @@ public struct TracksView: View {
         supportsManualOrder: Bool = false,
         removeFromPlaylist: (([Track]) -> Void)? = nil,
         onMove: ((IndexSet, Int) -> Void)? = nil,
-        onScroll: ((CGFloat) -> Void)? = nil
+        onScroll: ((CGFloat) -> Void)? = nil,
+        onDropFiles: (([URL]) -> Void)? = nil
     ) {
         self.vm = vm
         self.library = library
@@ -91,6 +93,7 @@ public struct TracksView: View {
         self.removeFromPlaylist = removeFromPlaylist
         self.onMove = onMove
         self.onScroll = onScroll
+        self.onDropFiles = onDropFiles
         // A manual-order view starts in its baseline order (no column sort).
         self._sortOrder = State(
             initialValue: supportsManualOrder ? [] : (destinationSortOrder ?? TracksViewModel.defaultSortOrder)
@@ -121,7 +124,8 @@ public struct TracksView: View {
                     EmptyState(
                         symbol: "externaldrive.connected.to.line.below",
                         title: L10n.string("No Songs"),
-                        message: L10n.string("No songs have been indexed from this folder yet. Reconnect the share if needed, then rescan."),
+                        message: L10n
+                            .string("No songs have been indexed from this folder yet. Reconnect the share if needed, then rescan."),
                         actionLabel: L10n.string("Rescan")
                     ) {
                         self.library.rescanLibrary(mode: .quick)

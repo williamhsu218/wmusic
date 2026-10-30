@@ -17,6 +17,7 @@ public protocol SubsonicBrowseDataSource: Sendable {
         offset: Int
     ) async throws -> [AlbumID3]
     func getRandomSongs(serverID: UUID, size: Int) async throws -> [Song]
+    func getSongs(serverID: UUID, count: Int, offset: Int) async throws -> [Song]
     func getSongsByGenre(
         serverID: UUID,
         genre: String,

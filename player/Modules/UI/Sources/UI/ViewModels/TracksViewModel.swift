@@ -260,6 +260,38 @@ public final class TracksViewModel {
         }
     }
 
+    /// Refresh changed display metadata before decorating the saved rows.
+    /// Album artwork can also affect visible siblings; update them in place
+    /// without reloading the collection, resetting selection or rescanning.
+    public func refreshRows(for updatedTracks: [Track]) async {
+        guard !updatedTracks.isEmpty else { return }
+        let albumIDs = Set(updatedTracks.compactMap(\.albumID))
+        let artistIDs = Set(updatedTracks.compactMap(\.artistID))
+        for id in albumIDs {
+            do {
+                let album = try await self.albumRepository.fetch(id: id)
+                self.albumNames[id] = album.title
+                self.albumArtPaths[id] = album.coverArtPath
+            } catch {
+                self.log.warning("tracks.refresh.albumFailed", ["id": id, "error": String(reflecting: error)])
+            }
+        }
+        for id in artistIDs {
+            do {
+                self.artistNames[id] = try await self.artistRepository.fetch(id: id).name
+            } catch {
+                self.log.warning("tracks.refresh.artistFailed", ["id": id, "error": String(reflecting: error)])
+            }
+        }
+        var refreshed = Dictionary(uniqueKeysWithValues: updatedTracks.compactMap { track in track.id.map { ($0, track) } })
+        for row in self.allRows where row.track.albumID.map(albumIDs.contains) == true {
+            if let id = row.id, refreshed[id] == nil {
+                refreshed[id] = row.track
+            }
+        }
+        self.updateRows(for: Array(refreshed.values))
+    }
+
     /// Drops the given track ids in place, no database round trip: the reload a
     /// delete used to end in replaced the array and sent the table to the top.
     public func removeRows(ids: Set<Int64>) {

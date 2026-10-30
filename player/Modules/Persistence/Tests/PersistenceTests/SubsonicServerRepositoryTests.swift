@@ -1,11 +1,12 @@
 import Foundation
+import GRDB
 import Testing
 @testable import Persistence
 
 @Suite("SubsonicServerRepository", .serialized)
 struct SubsonicServerRepositoryTests {
-    private func makeDB() async throws -> Database {
-        try await Database(location: .inMemory)
+    private func makeDB() async throws -> Persistence.Database {
+        try await Persistence.Database(location: .inMemory)
     }
 
     private func sample(name: String = "Home", sortIndex: Int = 0) -> SubsonicServerDTO {
@@ -134,5 +135,28 @@ struct SubsonicServerRepositoryTests {
         try await repo.upsertCache(serverID: dto.id, entityKind: "album", entityID: "a1", payloadJSON: Data("x".utf8))
         try await repo.pruneStaleCache()
         #expect(try await repo.fetchCache(serverID: dto.id, entityKind: "album", entityID: "a1") != nil)
+    }
+
+    @Test("fixed song catalogs survive aging and pruning while ordinary metadata expires")
+    func fixedCatalogDoesNotExpire() async throws {
+        let db = try await makeDB()
+        let repo = SubsonicServerRepository(database: db)
+        let dto = self.sample()
+        try await repo.insert(dto)
+        for kind in ["songs.catalog.v1", "songs.randomSample", "album"] {
+            try await repo.upsertCache(
+                serverID: dto.id, entityKind: kind, entityID: "default", payloadJSON: Data(kind.utf8)
+            )
+        }
+        try await db.write { database in
+            try database.execute(sql: "UPDATE subsonic_metadata_cache SET fetched_at = 0")
+        }
+        #expect(try await repo.fetchCache(serverID: dto.id, entityKind: "album", entityID: "default") == nil)
+        try await repo.pruneStaleCache()
+        #expect(try await repo.fetchCache(serverID: dto.id, entityKind: "songs.catalog.v1", entityID: "default") == Data("songs.catalog.v1".utf8))
+        let transientRows = try await db.read { database in
+            try Int.fetchOne(database, sql: "SELECT COUNT(*) FROM subsonic_metadata_cache WHERE entity_kind != 'songs.catalog.v1'")
+        }
+        #expect(transientRows == 0)
     }
 }

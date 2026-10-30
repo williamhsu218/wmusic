@@ -71,6 +71,44 @@ private func envelope(_ inner: String) -> String {
 
 @Suite("SubsonicService read endpoint sweep")
 struct SubsonicServiceReadSweepTests {
+    @Test("Song lyrics use song ID and advertised structured endpoint")
+    func songLyrics() async throws {
+        let (service, id, transport) = try await makeService()
+        transport.enqueue(json: envelope("\"type\":\"navidrome\",\"openSubsonic\":true"))
+        transport.enqueue(json: envelope("\"openSubsonicExtensions\":[{\"name\":\"songLyrics\",\"versions\":[1]}]"))
+        for _ in 0..<3 { transport.enqueue(json: "{}", statusCode: 404) }
+        transport.enqueue(json: envelope("\"lyricsList\":{\"structuredLyrics\":[{\"synced\":true,\"line\":[{\"start\":1500,\"value\":\"fixture\"}]}]}"))
+        let lyrics = try await service.getLyricsBySongId(serverID: id, id: "song-a")
+        #expect(lyrics.structuredLyrics.first?.line.first?.start == 1500)
+        let request = try #require(transport.requests.last)
+        #expect(request.path.contains("getLyricsBySongId"))
+        #expect(URLComponents(url: request, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "id", value: "song-a")) == true)
+    }
+
+    @Test("An advertised lyrics endpoint returning 404 is downgraded and treated as absent")
+    func lyricsCapabilityLie() async throws {
+        let (service, id, transport) = try await makeService()
+        transport.enqueue(json: envelope("\"type\":\"navidrome\",\"openSubsonic\":true"))
+        transport.enqueue(json: envelope("\"openSubsonicExtensions\":[{\"name\":\"songLyrics\",\"versions\":[1]}]"))
+        for _ in 0..<4 { transport.enqueue(json: "{}", statusCode: 404) }
+        #expect(try await service.getLyricsBySongId(serverID: id, id: "song-a").structuredLyrics.isEmpty)
+        #expect(await service._capabilitiesForTesting(serverID: id)?.supportsLyricsBySongId == false)
+        let before = transport.requests.count
+        #expect(try await service.getLyricsBySongId(serverID: id, id: "song-b").structuredLyrics.isEmpty)
+        #expect(transport.requests.count == before)
+        transport.enqueue(json: "{}", statusCode: 404)
+        #expect(try await service.getLyrics(serverID: id, artist: "QA", title: "Song") == nil)
+    }
+
+    @Test("Legacy lyrics preserve returned text")
+    func legacyLyrics() async throws {
+        let (service, id, transport) = try await makeService()
+        transport.enqueue(json: envelope("\"lyrics\":{\"value\":\"original fixture\"}"))
+        let lyrics = try await service.getLyrics(serverID: id, artist: "QA", title: "Song")
+        #expect(lyrics?.value == "original fixture")
+        #expect(transport.requests.last?.path.contains("getLyrics") == true)
+    }
+
     @Test("ping hits ping endpoint")
     func pingHits() async throws {
         let (service, id, transport) = try await makeService()
@@ -128,6 +166,22 @@ struct SubsonicServiceReadSweepTests {
         transport.enqueue(json: envelope("\"randomSongs\":{\"song\":[]}"))
         let result = try await service.getRandomSongs(serverID: id, size: 5)
         #expect(result.isEmpty)
+    }
+
+    @Test("getSongs enumerates with an empty search and forwards the song offset")
+    func getSongsCatalogPagination() async throws {
+        let (service, id, transport) = try await makeService()
+        transport.enqueue(json: envelope("\"searchResult3\":{\"song\":[{\"id\":\"last-page\",\"title\":\"Last\"}]}"))
+        let result = try await service.getSongs(serverID: id, count: 500, offset: 2000)
+        #expect(result.map(\.id) == ["last-page"])
+        let url = try #require(transport.requests.first)
+        #expect(url.path.contains("search3"))
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(items.first { $0.name == "query" }?.value == "")
+        #expect(items.first { $0.name == "artistCount" }?.value == "0")
+        #expect(items.first { $0.name == "albumCount" }?.value == "0")
+        #expect(items.first { $0.name == "songCount" }?.value == "500")
+        #expect(items.first { $0.name == "songOffset" }?.value == "2000")
     }
 
     @Test("getSongsByGenre returns an empty array for empty payload")

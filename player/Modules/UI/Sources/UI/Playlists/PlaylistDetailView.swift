@@ -66,7 +66,8 @@ public struct PlaylistDetailView: View {
                                 guard let vm else { return }
                                 Task { await vm.move(from: source, to: destination) }
                             }
-                            : nil
+                            : nil,
+                        onDropFiles: self.receiveDroppedFiles
                     )
                     .tint(self.accentColour ?? Color.accentColor)
                 }
@@ -76,6 +77,19 @@ public struct PlaylistDetailView: View {
                     Task { await self.vm.addTracks(ids) }
                 }
             )
+            .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                guard self.vm.playlist?.kind == .manual else { return false }
+                Task {
+                    var urls: [URL] = []
+                    for provider in providers {
+                        if let url = await FileDrop.loadURL(from: provider) {
+                            urls.append(url)
+                        }
+                    }
+                    await self.addDroppedFiles(urls)
+                }
+                return true
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier(A11y.PlaylistDetail.view)
@@ -89,6 +103,29 @@ public struct PlaylistDetailView: View {
     }
 
     // MARK: - Actions
+
+    private func receiveDroppedFiles(_ urls: [URL]) {
+        Task { await self.addDroppedFiles(urls) }
+    }
+
+    private func addDroppedFiles(_ urls: [URL]) async {
+        guard self.vm.playlist?.id == self.playlistID,
+              self.vm.playlist?.kind == .manual, !urls.isEmpty else { return }
+        let targetID = self.playlistID
+        let ids = await self.library.addDroppedURLs(urls)
+        guard !ids.isEmpty else { return }
+        // Importing may take long enough for the user to navigate elsewhere.
+        // Keep membership attached to the playlist that received the drop.
+        do {
+            try await self.library.playlistService.addTracks(ids, to: targetID)
+            if self.vm.playlist?.id == targetID {
+                await self.vm.reload()
+            }
+        } catch {
+            self.vm.lastError = String(describing: error)
+        }
+        await self.library.playlistSidebar.reload()
+    }
 
     private func playAll() async {
         await self.library.play(tracks: self.vm.tracks, fromPlaylistID: self.playlistID, startingAt: 0)

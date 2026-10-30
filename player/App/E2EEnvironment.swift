@@ -1,5 +1,6 @@
 import Foundation
 import Scrobble
+import Subsonic
 
 // MARK: - E2EEnvironment
 
@@ -24,6 +25,15 @@ enum E2EEnvironment {
 
     static var isActive: Bool {
         self.runID != nil
+    }
+
+    /// Orphan cleanup in a fixture database must never inspect or delete the
+    /// real app's server credentials, even when QA uses a different bundle ID.
+    static var subsonicCredentialsService: String {
+        if let runID = self.runID {
+            return "\(SubsonicServerStore.defaultKeychainService).e2e.\(runID)"
+        }
+        return SubsonicServerStore.defaultKeychainService
     }
 
     /// Root of all E2E run homes. `NSTemporaryDirectory()` resolves inside

@@ -62,23 +62,19 @@ public actor LibraryScanner {
 
     /// Adds a new library root from a user-chosen URL.
     ///
-    /// Creates a read-write security-scoped bookmark and persists it to the DB.
+    /// Creates a security-scoped bookmark and persists it to the DB, retaining
+    /// read-only access when the selected file cannot be opened for writing.
     /// Choosing an existing root again refreshes its bookmark in place. This
     /// lets users grant editing access to roots saved with older read-only
     /// bookmarks without removing their library entries or history.
-    public func addRoot(_ url: URL) async throws {
+    @discardableResult
+    public func addRoot(_ url: URL) async throws -> LibraryRoot {
         let existing = try await self.rootRepo.fetchAll()
         let matchingRoot = existing.first(where: { $0.path == url.path })
 
-        // TagWriter stages a sibling beside the audio file before replacing it
-        // atomically. A read-only root bookmark allows scanning and playback
-        // but denies that sibling even with the app's user-selected read-write
-        // entitlement. The selected folder must therefore retain write access.
-        let bookmark = try url.bookmarkData(
-            options: .withSecurityScope,
-            includingResourceValuesForKeys: LibraryLocation.rootBookmarkResourceKeys,
-            relativeTo: nil
-        )
+        // Preserve the access the user selected. Read-only media remains
+        // importable; writing uses the system's safe-save support for the file.
+        let bookmark = try LibraryLocation.bookmark(for: url, includingResourceValuesForKeys: LibraryLocation.rootBookmarkResourceKeys)
         let root = LibraryRoot(
             id: matchingRoot?.id,
             path: url.path,
@@ -86,18 +82,25 @@ public actor LibraryScanner {
             addedAt: matchingRoot?.addedAt ?? Int64(Date.now.timeIntervalSince1970),
             isInaccessible: false
         )
-        try await self.rootRepo.upsert(root)
+        let saved = try await self.rootRepo.upsert(root)
+        // An explicit file selection can renew an older read-only grant.
+        // Refresh its track bookmark without reading tags or scanning sources.
+        if let trackID = try await TrackRepository(database: self.database).fetchOne(fileURL: url.absoluteString)?.id {
+            try await TrackRepository(database: self.database).setFileBookmark(bookmark, for: trackID)
+        }
         if matchingRoot != nil {
             self.log.info("library.root.reauthorized", ["path": url.path])
-            if self.fsWatcher != nil {
-                await self.stopWatching()
-                await self.startWatching()
+            if let watcher = self.fsWatcher {
+                await watcher.watch(url, bookmark: bookmark)
             }
-            return
+            return saved
         }
         self.log.info("library.root.added", ["path": url.path])
         // If a watcher is already running, begin watching the new root immediately.
-        await self.watchNewRoot(path: url.path)
+        if let watcher = self.fsWatcher {
+            await watcher.watch(url, bookmark: bookmark)
+        }
+        return saved
     }
 
     /// Removes a root by its database ID and soft-deletes all tracks under it.
@@ -119,7 +122,9 @@ public actor LibraryScanner {
         // literal characters. Fetch before deleting the root that defines it.
         let tracks = try await trackRepo.fetchAll(libraryRootID: id)
         for track in tracks {
-            if let trackID = track.id { try await trackRepo.disable(id: trackID) }
+            if let trackID = track.id {
+                try await trackRepo.disable(id: trackID)
+            }
         }
         try await self.rootRepo.delete(id: id)
         if self.fsWatcher != nil {
@@ -139,7 +144,7 @@ public actor LibraryScanner {
     /// Starts a scan and returns an `AsyncStream` of progress events.
     ///
     /// - Parameter mode: `.quick` (default) or `.full`.
-    public func scan(mode: ScanMode = .quick) -> AsyncStream<ScanProgress> {
+    public func scan(mode: ScanMode = .quick, rootIDs: Set<Int64>? = nil) -> AsyncStream<ScanProgress> {
         AsyncStream { continuation in
             // Keep a handle to the scanning task and cancel it when the stream
             // terminates — either because we finished it ourselves or because
@@ -149,7 +154,9 @@ public actor LibraryScanner {
             // ScanCoordinator's cooperative `Task.isCancelled` checks never
             // tripped because nothing ever cancelled this task. See #266.
             let task = Task {
-                guard !Task.isCancelled else { continuation.finish(); return }
+                guard !Task.isCancelled else { continuation.finish()
+                    return
+                }
                 guard !self.isScanning, !self.isRemovingRoot else {
                     continuation.yield(.error(url: nil, error: LibraryError.scanAlreadyInProgress))
                     continuation.finish()
@@ -160,12 +167,15 @@ public actor LibraryScanner {
                     self.isScanning = false
                     let waiters = self.scanWaiters
                     self.scanWaiters.removeAll()
-                    for waiter in waiters { waiter.resume() }
+                    for waiter in waiters {
+                        waiter.resume()
+                    }
                 }
 
                 let allRoots: [LibraryRoot]
                 do {
-                    allRoots = try await self.rootRepo.fetchAll()
+                    let saved = try await self.rootRepo.fetchAll()
+                    allRoots = rootIDs.map { ids in saved.filter { $0.id.map(ids.contains) == true } } ?? saved
                 } catch {
                     continuation.yield(.error(url: nil, error: error))
                     continuation.finish()
@@ -206,10 +216,9 @@ public actor LibraryScanner {
                             // Bookmark is still resolvable but macOS has flagged it for renewal.
                             // Persist a fresh bookmark now so future launches don't fail entirely.
                             do {
-                                let fresh = try url.bookmarkData(
-                                    options: .withSecurityScope,
-                                    includingResourceValuesForKeys: LibraryLocation.rootBookmarkResourceKeys,
-                                    relativeTo: nil
+                                let fresh = try LibraryLocation.bookmark(
+                                    for: url,
+                                    includingResourceValuesForKeys: LibraryLocation.rootBookmarkResourceKeys
                                 )
                                 var updated = root
                                 updated.bookmark = fresh
@@ -258,16 +267,20 @@ public actor LibraryScanner {
                 // A migration may have asked for a full re-read (#425). Honour it
                 // on any scan, silently, and clear the request only when that
                 // full scan finishes, so a cancelled or crashed scan runs again.
-                let effectiveMode = await self.effectiveScanMode(requested: mode)
+                let effectiveMode = rootIDs == nil ? await self.effectiveScanMode(requested: mode) : mode
                 let finished = FinishedFlag()
                 let scanFailed = FinishedFlag()
-                if resolved.count != allRoots.count { scanFailed.mark() }
+                if resolved.count != allRoots.count {
+                    scanFailed.mark()
+                }
                 let rootErrorCount = resolutionErrors
-                await self.coordinator.scan(roots: resolved, mode: effectiveMode) { event in
+                await self.coordinator.scan(roots: resolved, mode: effectiveMode, pruneOrphans: rootIDs == nil) { event in
                     if case .finished = event {
                         finished.mark()
                     }
-                    if case .error = event { scanFailed.mark() }
+                    if case .error = event {
+                        scanFailed.mark()
+                    }
                     if case let .finished(summary) = event, rootErrorCount > 0 {
                         continuation.yield(.finished(ScanProgress.Summary(
                             inserted: summary.inserted, updated: summary.updated, removed: summary.removed,
@@ -278,7 +291,7 @@ public actor LibraryScanner {
                         continuation.yield(event)
                     }
                 }
-                if effectiveMode == .full, finished.isSet, !scanFailed.isSet, !Task.isCancelled {
+                if rootIDs == nil, effectiveMode == .full, finished.isSet, !scanFailed.isSet, !Task.isCancelled {
                     await self.clearFullRescanRequest()
                 }
                 continuation.finish()
@@ -335,10 +348,11 @@ public actor LibraryScanner {
         if let expectedRootID, !roots.contains(where: { $0.id == expectedRootID }) {
             throw LibraryError.rootNotFound(expectedRootID)
         }
-        let filePath = LibrarySourcePath.canonical(url.path)
+        let filePath = LibrarySourcePath.lexical(url.path)
         // Find the root whose path is a prefix of the file path so we can
         // activate its security scope before reading tags / creating a bookmark.
-        if let root = roots.first(where: { LibrarySourcePath.contains(filePath: filePath, rootPath: LibrarySourcePath.canonical($0.path)) }) {
+        if let root = roots
+            .first(where: { LibrarySourcePath.contains(filePath: filePath, root: $0) }) {
             let coordinator = self.coordinator
             return try await SecurityScope.withAccess(root.bookmark) { _ in
                 try await coordinator.scanSingleFile(url: url)
@@ -401,28 +415,6 @@ public actor LibraryScanner {
         self.log.info("fsevents.restarted_after_wake")
     }
 
-    /// Adds a newly registered root to an already-running watcher.
-    ///
-    /// Called automatically by `addRoot(_:)` when watching is active.
-    func watchNewRoot(path: String) async {
-        guard let watcher = self.fsWatcher else { return }
-        var roots: [LibraryRoot] = []
-        do {
-            roots = try await self.rootRepo.fetchAll()
-        } catch {
-            // The new root is then watched without its bookmark, which fails
-            // silently inside the sandbox (#492).
-            self.log.warning("fsevents.addRoot.rootsUnavailable", [
-                "path": path,
-                "error": String(reflecting: error),
-            ])
-        }
-        let bookmark = roots.first(where: { $0.path == path })?.bookmark
-        let url = self.watchableURL(for: path)
-        await watcher.watch(url, bookmark: bookmark)
-        self.log.debug("fsevents.root_added", ["path": path])
-    }
-
     // MARK: - Private helpers
 
     /// Returns the URL that FSEvents should watch for a given root path.
@@ -460,7 +452,7 @@ public actor LibraryScanner {
             let url = URL(fileURLWithPath: LibrarySourcePath.canonical(raw.path.precomposedStringWithCanonicalMapping))
             guard !url.lastPathComponent.hasPrefix(".") else { continue }
             guard let root = roots.first(where: {
-                LibrarySourcePath.contains(filePath: url.path, rootPath: LibrarySourcePath.canonical($0.path))
+                LibrarySourcePath.contains(filePath: url.path, root: $0)
             }) else { continue }
 
             var isDir: ObjCBool = false
@@ -468,7 +460,9 @@ public actor LibraryScanner {
 
             if !exists {
                 guard await self.sourceAvailable(root) else {
-                    if !root.isInaccessible { didChange = true }
+                    if !root.isInaccessible {
+                        didChange = true
+                    }
                     continue
                 }
                 // File or directory was deleted — disable matching tracks.

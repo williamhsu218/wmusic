@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a self-contained, ad-hoc signed WMusic.app for this Mac or private use.
+# Build a self-contained WMusic.app using the pinned, stable signing identity.
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,6 +9,23 @@ derived_data="${WMUSIC_DERIVED_DATA:-$player_dir/DerivedData}"
 built_app="$derived_data/Build/Products/Release/WMusic.app"
 final_app="$dist_dir/WMusic.app"
 build_log_dir="$root_dir/.build-logs"
+
+signing_args=(resolve)
+validation_args=(validate)
+if [[ "${1:-}" == --ad-hoc && $# == 1 ]]; then
+  signing_args+=(--ad-hoc)
+  validation_args+=(--expect-adhoc)
+elif (( $# > 0 )); then
+  echo "Usage: build_local_app.sh [--ad-hoc]" >&2
+  exit 2
+fi
+# Fail before touching the candidate if the configured identity is unavailable.
+signing_settings="$(python3 "$root_dir/script/signing_policy.py" "${signing_args[@]}")"
+IFS='|' read -r signing_identity signing_team signing_mode <<< "$signing_settings"
+signing_requirement=""
+if [[ "$signing_mode" != adhoc ]]; then
+  signing_requirement="$(python3 "$root_dir/script/signing_policy.py" requirement)"
+fi
 
 for command_name in xcodebuild xcodegen brew otool install_name_tool codesign; do
   command -v "$command_name" >/dev/null || {
@@ -43,7 +60,9 @@ echo "Preparing bundled audio tools..."
 (cd "$player_dir" && bash Scripts/gen-notices.sh > "$build_log_dir/wmusic-notices.log" 2>&1)
 (cd "$player_dir" && xcodegen generate > "$build_log_dir/wmusic-xcodegen.log" 2>&1)
 
-echo "Building Release WMusic.app with ad-hoc signing..."
+echo "Building Release WMusic.app; final signing mode: $signing_mode"
+# Xcode's intermediate product stays local. The final embedded package below
+# is signed inside-out with the pinned identity and then verified.
 if ! (cd "$player_dir" && xcodebuild \
   -project Bocan.xcodeproj \
   -scheme Bocan \
@@ -113,18 +132,16 @@ done
 
 echo "Embedding audio libraries and signing the independent app..."
 SIGNING_ENTITLEMENTS="$player_dir/Resources/Bocan.entitlements" \
-  bash "$player_dir/Scripts/embed-deps.sh" "$stage_app" - > "$build_log_dir/wmusic-embed-deps.log" 2>&1 || {
+SIGNING_IDENTITY="$signing_identity" \
+SIGNING_REQUIREMENT="$signing_requirement" \
+  bash "$player_dir/Scripts/embed-deps.sh" "$stage_app" "$signing_identity" > "$build_log_dir/wmusic-embed-deps.log" 2>&1 || {
   tail -50 "$build_log_dir/wmusic-embed-deps.log" >&2
   exit 1
 }
 
 echo "Checking every bundled Mach-O dependency and signature..."
 codesign --verify --deep --strict --verbose=2 "$stage_app"
-codesign_info="$(codesign -dvv "$stage_app" 2>&1)"
-[[ "$codesign_info" == *"Signature=adhoc"* ]] || {
-  echo "The app does not have an ad-hoc signature" >&2
-  exit 1
-}
+python3 "$root_dir/script/signing_policy.py" "${validation_args[@]}" "$stage_app"
 entitlements_file="$stage_dir/entitlements.plist"
 codesign -d --entitlements :- "$stage_app" > "$entitlements_file" 2>/dev/null
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$entitlements_file")" == true ]] || {

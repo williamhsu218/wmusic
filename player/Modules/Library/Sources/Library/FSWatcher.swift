@@ -102,6 +102,18 @@ public actor FSWatcher {
             return
         }
 
+        // Renew this grant without restarting unrelated sources. Repeated
+        // selections must not accumulate duplicate event streams.
+        self.watched.removeAll { existing in
+            guard LibrarySourcePath.lexical(existing.url.path) == LibrarySourcePath.lexical(watchURL.path) else { return false }
+            if let old = existing.stream {
+                FSEventStreamStop(old)
+                FSEventStreamInvalidate(old)
+                FSEventStreamRelease(old)
+            }
+            existing.scopedURL?.stopAccessingSecurityScopedResource()
+            return true
+        }
         let record = WatchedRoot(url: watchURL, scopedURL: scopedURL, stream: stream)
         FSEventStreamStart(stream)
         self.watched.append(record)

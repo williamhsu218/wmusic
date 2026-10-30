@@ -24,6 +24,8 @@ public final class SubsonicSettingsViewModel: ObservableObject {
     @Published public private(set) var lastTestResult: TestResult?
     /// `true` while `Test Connection` (single or all) is in flight.
     @Published public private(set) var isTesting = false
+    @Published public private(set) var credentialNeedsUnlock = false
+    @Published public private(set) var isUnlockingCredential = false
     /// Non-nil to display a destructive error toast under the editor form.
     @Published public var errorMessage: String?
 
@@ -94,12 +96,15 @@ public final class SubsonicSettingsViewModel: ObservableObject {
         self.selectedServerID = nil
         self.lastTestResult = nil
         self.errorMessage = nil
+        self.credentialNeedsUnlock = false
         self.editor = ServerEditor.blankNew()
     }
 
     private func applyEditor(forServerWithID id: UUID) async {
         guard let server = self.servers.first(where: { $0.id == id }) else { return }
         var editor = ServerEditor(server: server)
+        var needsUnlock = false
+        var credentialError: String?
         do {
             editor.secret = try await self.store.secret(for: id)
         } catch let error as SubsonicError where error.isCredentialMissing {
@@ -111,16 +116,42 @@ public final class SubsonicSettingsViewModel: ObservableObject {
             // sync so a save that doesn't touch the password can't clobber the stored
             // secret, and we surface a recoverable, non-destructive note.
             editor.secret = ""
-            self.errorMessage = L10n.string(
-                "Couldn't read the stored password right now. Your saved credential is intact; reopen Settings to try again."
-            )
+            needsUnlock = (error as? SubsonicError)?.isCredentialAuthorizationRequired == true
+            credentialError = needsUnlock
+                ? L10n.string("Unlock the saved credential to connect. Background checks will not open Keychain password dialogs.")
+                : L10n.string("Couldn't read the stored password right now. Your saved credential is intact; reopen Settings to try again.")
             self.log.warning(
                 "subsonic.settings.secret.readFailed",
                 ["id": id.uuidString, "error": String(reflecting: error)]
             )
         }
+        guard self.selectedServerID == id else { return }
         self.editor = editor
         self.storedSecretSnapshot = editor.secret
+        self.credentialNeedsUnlock = needsUnlock
+        self.errorMessage = credentialError
+    }
+
+    /// Only this explicit user action may open the system Keychain dialog.
+    public func unlockStoredCredential() async {
+        guard !self.isUnlockingCredential, let id = self.editor.id else { return }
+        self.isUnlockingCredential = true
+        defer { self.isUnlockingCredential = false }
+        do {
+            let secret = try await self.store.secret(for: id, allowInteraction: true)
+            guard self.editor.id == id else { return }
+            self.editor.secret = secret
+            self.storedSecretSnapshot = secret
+            self.credentialNeedsUnlock = false
+            self.errorMessage = nil
+            if let server = self.servers.first(where: { $0.id == id }) {
+                try await self.service.refreshClient(for: server)
+                await self.monitor?.wakeAll()
+            }
+        } catch {
+            guard self.editor.id == id else { return }
+            self.errorMessage = L10n.string("The saved credential is still locked. Unlock it when you are ready; your stored password has not been changed.")
+        }
     }
 
     // MARK: - Save / delete

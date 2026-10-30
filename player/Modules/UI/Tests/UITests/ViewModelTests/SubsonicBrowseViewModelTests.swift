@@ -15,6 +15,11 @@ private actor StubBrowseDataSource: SubsonicBrowseDataSource {
     var songsByGenre: [String: [[Song]]] = [:]
     var failNextRandom = false
     var randomCallCount = 0
+    var catalogSongs: [Song] = []
+    var catalogOffsets: [Int] = []
+    var failCatalogOffset: Int?
+    var catalogDelayOffset: Int?
+    var repeatCatalogPage = false
     var albumCallCount = 0
     var lastAlbumOffset: Int?
     var lastGenreOffsets: [Int] = []
@@ -22,6 +27,11 @@ private actor StubBrowseDataSource: SubsonicBrowseDataSource {
     func seedRandomPages(_ pages: [[Song]]) {
         self.randomSongPages = pages
     }
+
+    func seedCatalog(_ songs: [Song]) { self.catalogSongs = songs }
+    func failCatalogOnce(at offset: Int) { self.failCatalogOffset = offset }
+    func delayCatalog(at offset: Int?) { self.catalogDelayOffset = offset }
+    func repeatFirstCatalogPage() { self.repeatCatalogPage = true }
 
     func seedAlbumPages(_ pages: [[AlbumID3]]) {
         self.albumPages = pages
@@ -71,6 +81,19 @@ private actor StubBrowseDataSource: SubsonicBrowseDataSource {
         }
         guard !self.randomSongPages.isEmpty else { return [] }
         return self.randomSongPages.removeFirst()
+    }
+
+    func getSongs(serverID: UUID, count: Int, offset: Int) async throws -> [Song] {
+        self.catalogOffsets.append(offset)
+        if self.failCatalogOffset == offset {
+            self.failCatalogOffset = nil
+            throw TestError.boom
+        }
+        if self.catalogDelayOffset == offset {
+            try await Task.sleep(for: .seconds(30))
+        }
+        let start = self.repeatCatalogPage ? 0 : offset
+        return Array(self.catalogSongs.dropFirst(start).prefix(count))
     }
 
     func getSongsByGenre(
@@ -298,7 +321,7 @@ struct SubsonicSongsViewModelTests {
     func loadPopulates() async {
         let stub = StubBrowseDataSource()
         await stub.seedRandomPages([[song(1), song(2), song(3)]])
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
 
         await vm.load()
 
@@ -312,7 +335,7 @@ struct SubsonicSongsViewModelTests {
         let stub = StubBrowseDataSource()
         // A full first page, or the view model concludes there is no more to load.
         await stub.seedRandomPages([(0 ..< 100).map { song($0) }, [song(100)]])
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
         let fresh = vm.rowsVersion
 
         await vm.load()
@@ -332,7 +355,7 @@ struct SubsonicSongsViewModelTests {
         let page1 = (0 ..< 100).map { song($0) }
         let page2 = (99 ..< 150).map { song($0) }
         await stub.seedRandomPages([page1, page2])
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
 
         await vm.load()
         #expect(vm.songs.count == 100)
@@ -348,7 +371,7 @@ struct SubsonicSongsViewModelTests {
     func shortPageStopsPaging() async {
         let stub = StubBrowseDataSource()
         await stub.seedRandomPages([[song(1), song(2)]]) // < pageSize
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
         await vm.load()
         #expect(vm.hasMorePages == false)
     }
@@ -357,7 +380,7 @@ struct SubsonicSongsViewModelTests {
     func errorPath() async {
         let stub = StubBrowseDataSource()
         await stub.setFailNextRandom(true)
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
         await vm.load()
         #expect(vm.errorMessage != nil)
         #expect(vm.isLoading == false)
@@ -369,7 +392,7 @@ struct SubsonicSongsViewModelTests {
         let first = [song(1), song(2), song(3)]
         let second = [song(4), song(5), song(6)] // would-be reshuffle batch
         await stub.seedRandomPages([first, second])
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
 
         await vm.load()
         let initialCount = await stub.randomCallCount
@@ -391,13 +414,197 @@ struct SubsonicSongsViewModelTests {
         let first = [song(1), song(2)]
         let second = [song(10), song(11)]
         await stub.seedRandomPages([first, second])
-        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, mode: .random)
 
         await vm.load()
         #expect(vm.songs.map(\.id) == first.map(\.id))
 
         await vm.refresh()
         #expect(vm.songs.map(\.id) == second.map(\.id))
+    }
+}
+
+// MARK: - Complete song catalog
+
+@Suite("Subsonic complete song catalog")
+@MainActor
+struct SubsonicCatalogViewModelTests {
+    @Test("unchanged refresh preserves row identity, order and the cached snapshot")
+    func unchangedRefreshDoesNotRebuild() async {
+        let stub = StubBrowseDataSource()
+        let cache = InMemoryMetadataCache()
+        let expected = (0..<1001).map { song($0) }
+        await stub.seedCatalog(expected)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await vm.load()
+        let version = vm.rowsVersion
+        let writes = cache.saveCount
+        // Even a changed server ordering must not reshuffle the fixed list.
+        await stub.seedCatalog(Array(expected.reversed()))
+        await vm.refresh()
+        #expect(vm.songs.map(\.id) == expected.map(\.id))
+        #expect(vm.rowsVersion == version)
+        #expect(cache.saveCount == writes)
+    }
+
+    @Test("changed refresh publishes once, retains survivors and appends new songs")
+    func changedRefreshCommitsOnce() async {
+        let stub = StubBrowseDataSource()
+        let expected = (0..<1001).map { song($0) }
+        await stub.seedCatalog(expected)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        await vm.load()
+        let version = vm.rowsVersion
+        await stub.seedCatalog([song(9999)] + Array(expected.dropFirst()))
+        await vm.refresh()
+        #expect(vm.songs.map(\.id) == Array(expected.dropFirst()).map(\.id) + ["s9999"])
+        #expect(vm.rowsVersion == version + 1)
+        #expect(vm.hasMorePages == false)
+    }
+
+    @Test("a later refresh failure never replaces the visible or persisted catalog")
+    func laterRefreshFailureIsAtomic() async {
+        let stub = StubBrowseDataSource()
+        let cache = InMemoryMetadataCache()
+        let expected = (0..<1001).map { song($0) }
+        await stub.seedCatalog(expected)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await vm.load()
+        let writes = cache.saveCount
+        let version = vm.rowsVersion
+        await stub.seedCatalog([song(9999)] + Array(expected.dropFirst()))
+        await stub.failCatalogOnce(at: 500)
+        await vm.refresh()
+        #expect(vm.songs.map(\.id) == expected.map(\.id))
+        #expect(vm.rowsVersion == version)
+        #expect(cache.saveCount == writes)
+        #expect(vm.errorMessage != nil)
+    }
+
+    @Test("an empty completed catalog remains fixed until an explicit refresh")
+    func emptyCatalogIsPersistent() async {
+        let stub = StubBrowseDataSource()
+        let cache = InMemoryMetadataCache()
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await vm.load()
+        await stub.seedCatalog([song(1)])
+        let reopened = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await reopened.load()
+        #expect(reopened.songs.isEmpty)
+        #expect(await stub.catalogOffsets == [0])
+        await reopened.refresh()
+        #expect(reopened.songs.map(\.id) == ["s1"])
+    }
+
+    @Test("all 2007 songs load in ordered pages, with no random sampling or repeated fetch")
+    func completeCatalog() async {
+        let stub = StubBrowseDataSource()
+        let expected = (0..<2007).map { song($0) }
+        await stub.seedCatalog(expected)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        await vm.load()
+        #expect(vm.songs.map(\.id) == expected.map(\.id))
+        #expect(vm.hasMorePages == false)
+        #expect(vm.errorMessage == nil)
+        #expect(await stub.catalogOffsets == [0, 500, 1000, 1500, 2000])
+        #expect(await stub.randomCallCount == 0)
+        await vm.load()
+        #expect(await stub.catalogOffsets.count == 5)
+    }
+
+    @Test("a completed cached catalog reopens without network or a reshuffle")
+    func completeCacheReopens() async {
+        let stub = StubBrowseDataSource()
+        let cache = InMemoryMetadataCache()
+        let expected = (0..<1001).map { song($0) }
+        await stub.seedCatalog(expected)
+        let original = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await original.load()
+        await stub.seedCatalog([song(9999)])
+        let reopened = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await reopened.load()
+        #expect(reopened.songs.map(\.id) == expected.map(\.id))
+        #expect(reopened.hasMorePages == false)
+        #expect(await stub.catalogOffsets == [0, 500, 1000])
+    }
+
+    @Test("a failed later page preserves cached songs and resumes at its checkpoint")
+    func failedPageResumes() async {
+        let stub = StubBrowseDataSource()
+        let cache = InMemoryMetadataCache()
+        await stub.seedCatalog((0..<1001).map { song($0) })
+        await stub.failCatalogOnce(at: 500)
+        let first = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await first.load()
+        #expect(first.songs.count == 500)
+        #expect(first.errorMessage != nil)
+        let resumed = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, cache: cache)
+        await resumed.load()
+        #expect(resumed.songs.count == 1001)
+        #expect(resumed.hasMorePages == false)
+        #expect(await stub.catalogOffsets == [0, 500, 500, 1000])
+    }
+
+    @Test("a failed refresh retains the complete visible list")
+    func failedRefreshPreservesList() async {
+        let stub = StubBrowseDataSource()
+        await stub.seedCatalog((0..<1001).map { song($0) })
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        await vm.load()
+        let before = vm.songs.map(\.id)
+        await stub.failCatalogOnce(at: 0)
+        await vm.refresh()
+        #expect(vm.songs.map(\.id) == before)
+        #expect(vm.errorMessage != nil)
+        #expect(vm.isLoading == false)
+    }
+
+    @Test("server offsets advance by page length even when song IDs overlap")
+    func deduplicationDoesNotCorruptOffset() async {
+        let stub = StubBrowseDataSource()
+        var records = (0..<1001).map { song($0) }
+        records[500] = song(499)
+        await stub.seedCatalog(records)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        await vm.load()
+        #expect(vm.songs.count == 1000)
+        #expect(Set(vm.songs.map(\.id)).count == 1000)
+        #expect(await stub.catalogOffsets == [0, 500, 1000])
+    }
+
+    @Test("an offset-ignoring server stops with an error instead of looping forever")
+    func repeatedPageStops() async {
+        let stub = StubBrowseDataSource()
+        await stub.seedCatalog((0..<500).map { song($0) })
+        await stub.repeatFirstCatalogPage()
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        await vm.load()
+        #expect(vm.songs.count == 500)
+        #expect(vm.errorMessage != nil)
+        #expect(await stub.catalogOffsets == [0, 500])
+    }
+
+    @Test("cancellation preserves the partial list and a new task resumes")
+    func cancelledCatalogResumes() async throws {
+        let stub = StubBrowseDataSource()
+        await stub.seedCatalog((0..<1001).map { song($0) })
+        await stub.delayCatalog(at: 500)
+        let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub)
+        let task = Task { await vm.load() }
+        for _ in 0..<100 {
+            if await stub.catalogOffsets.contains(500) { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        task.cancel()
+        await task.value
+        #expect(vm.songs.count == 500)
+        #expect(vm.errorMessage == nil)
+        #expect(vm.isLoading == false)
+        await stub.delayCatalog(at: nil)
+        await vm.load()
+        #expect(vm.songs.count == 1001)
+        #expect(vm.hasMorePages == false)
+        #expect(await stub.catalogOffsets == [0, 500, 500, 1000])
     }
 }
 
@@ -969,7 +1176,7 @@ struct SubsonicSongRowOwnershipTests {
     @Test("the songs list owns its rows, tagged with the server they came from")
     func songsViewModelOwnsRows() async {
         let stub = StubBrowseDataSource()
-        await stub.seedRandomPages([[song(1), song(2)]])
+        await stub.seedCatalog([song(1), song(2)])
         let vm = SubsonicSongsViewModel(
             serverID: serverID, dataSource: stub, serverName: "Living Room"
         )
@@ -984,7 +1191,7 @@ struct SubsonicSongRowOwnershipTests {
     @Test("a star reaches the stored rows without waiting for a re-render")
     func starRebuildsRows() async {
         let stub = StubBrowseDataSource()
-        await stub.seedRandomPages([[song(1), song(2)]])
+        await stub.seedCatalog([song(1), song(2)])
         let coord = self.makeCoordinator()
         let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, annotations: coord)
         await vm.load()
@@ -1003,7 +1210,7 @@ struct SubsonicSongRowOwnershipTests {
     @Test("a rating reaches the stored rows")
     func ratingRebuildsRows() async {
         let stub = StubBrowseDataSource()
-        await stub.seedRandomPages([[song(1)]])
+        await stub.seedCatalog([song(1)])
         let coord = self.makeCoordinator()
         let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, annotations: coord)
         await vm.load()
@@ -1018,7 +1225,7 @@ struct SubsonicSongRowOwnershipTests {
     @Test("a server rename rebuilds the rows; the same name again does not")
     func serverRenameRebuildsRows() async {
         let stub = StubBrowseDataSource()
-        await stub.seedRandomPages([[song(1)]])
+        await stub.seedCatalog([song(1)])
         let vm = SubsonicSongsViewModel(serverID: serverID, dataSource: stub, serverName: "Attic")
         await vm.load()
 

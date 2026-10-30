@@ -31,17 +31,21 @@ struct SubsonicCredential: Codable {
 public actor SubsonicServerStore {
     // MARK: - Constants
 
-    private static let keychainService = "com.willhsu.wmusic.local.subsonic"
+    public static let defaultKeychainService = "com.willhsu.wmusic.local.subsonic"
 
     // MARK: - Dependencies
 
     private let repository: SubsonicServerRepository
+    private let keychainService: String
+    /// Session-only cache. The login Keychain remains the sole persisted copy.
+    private var credentialCache: [String: SubsonicCredential] = [:]
     private let log = AppLogger.make(.subsonic)
 
     // MARK: - Init
 
-    public init(repository: SubsonicServerRepository) {
+    public init(repository: SubsonicServerRepository, keychainService: String = SubsonicServerStore.defaultKeychainService) {
         self.repository = repository
+        self.keychainService = keychainService
     }
 
     // MARK: - CRUD
@@ -51,7 +55,7 @@ public actor SubsonicServerStore {
     /// - Parameters:
     ///   - server: The server record (must not carry the secret in any field).
     ///   - secret: The password (`.tokenSalt`) or API key (`.apiKey`).
-    ///             This value is written to the Keychain and then discarded.
+    ///             Persisted only in Keychain and cached in memory for this session.
     public func add(_ server: SubsonicServer, secret: String) async throws {
         let dto = self.toDTO(server)
         // Write Keychain first; if persistence fails we delete the item.
@@ -59,6 +63,7 @@ public actor SubsonicServerStore {
         do {
             try await self.repository.insert(dto)
         } catch {
+            self.credentialCache.removeValue(forKey: server.keychainAccount)
             // Roll back the Keychain item to keep them in sync.
             do {
                 try self.keychainDelete(account: server.keychainAccount)
@@ -90,6 +95,7 @@ public actor SubsonicServerStore {
             } catch {
                 self.log.warning("subsonic.store.remove.keychain.failed", ["id": id.uuidString, "error": String(reflecting: error)])
             }
+            self.credentialCache.removeValue(forKey: dto.keychainAccount)
             try await self.repository.deleteCache(serverID: id)
         }
         try await self.repository.delete(id: id)
@@ -128,9 +134,15 @@ public actor SubsonicServerStore {
     ///
     /// - Returns: The password or API key string.
     /// - Throws: `SubsonicError.keychain` if the item is absent.
-    public func secret(for serverID: UUID) throws -> String {
+    /// - Parameter allowInteraction: Only explicit foreground authorization may
+    ///   set this to true. Startup, reload and monitoring never open a dialog.
+    public func secret(for serverID: UUID, allowInteraction: Bool = false) throws -> String {
         let account = serverID.uuidString
-        let credential = try self.keychainRead(account: account)
+        if let cached = self.credentialCache[account] {
+            return cached.secret
+        }
+        let credential = try self.keychainRead(account: account, allowInteraction: allowInteraction)
+        self.credentialCache[account] = credential
         return credential.secret
     }
 
@@ -141,15 +153,19 @@ public actor SubsonicServerStore {
     public func migrateOrphans() async throws {
         let live = try await self.repository.fetchAll().map(\.keychainAccount)
         let liveSet = Set(live)
+        self.credentialCache = self.credentialCache.filter { liveSet.contains($0.key) }
 
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: Self.keychainService,
+            kSecAttrService: self.keychainService,
             kSecReturnAttributes: true,
             kSecMatchLimit: kSecMatchLimitAll,
+            kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
         ]
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = LoginKeychainAccess.perform(allowInteraction: false) {
+            SecItemCopyMatching(query as CFDictionary, &result)
+        }
         guard status == errSecSuccess,
               let items = result as? [[CFString: Any]] else { return }
 
@@ -158,7 +174,7 @@ public actor SubsonicServerStore {
             guard let account = item[kSecAttrAccount] as? String else { continue }
             if !liveSet.contains(account) {
                 do {
-                    try self.keychainDelete(account: account)
+                    try self.keychainDelete(account: account, allowInteraction: false)
                 } catch {
                     self.log.warning("subsonic.store.orphan.keychain.failed", ["account": account, "error": String(reflecting: error)])
                 }
@@ -246,6 +262,7 @@ public actor SubsonicServerStore {
         )
         let data = try JSONEncoder().encode(credential)
         try self.writeItem(account: server.keychainAccount, data: data)
+        self.credentialCache[server.keychainAccount] = credential
         self.log.debug("subsonic.keychain.write", ["account": server.keychainAccount])
     }
 
@@ -253,19 +270,23 @@ public actor SubsonicServerStore {
     private func writeItem(account: String, data: Data) throws {
         let updateQuery: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: Self.keychainService,
+            kSecAttrService: self.keychainService,
             kSecAttrAccount: account,
         ]
-        let updateStatus = SecItemUpdate(updateQuery as CFDictionary, [kSecValueData: data] as CFDictionary)
+        let updateStatus = LoginKeychainAccess.perform(allowInteraction: true) {
+            SecItemUpdate(updateQuery as CFDictionary, [kSecValueData: data] as CFDictionary)
+        }
 
         if updateStatus == errSecItemNotFound {
             let addQuery: [CFString: Any] = [
                 kSecClass: kSecClassGenericPassword,
-                kSecAttrService: Self.keychainService,
+                kSecAttrService: self.keychainService,
                 kSecAttrAccount: account,
                 kSecValueData: data,
             ]
-            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            let addStatus = LoginKeychainAccess.perform(allowInteraction: true) {
+                SecItemAdd(addQuery as CFDictionary, nil)
+            }
             if addStatus != errSecSuccess {
                 self.log.error("subsonic.keychain.add.failed", ["status": Int(addStatus), "account": account])
                 throw SubsonicError.keychain(addStatus, "add")
@@ -276,16 +297,20 @@ public actor SubsonicServerStore {
         }
     }
 
-    private func keychainRead(account: String) throws -> SubsonicCredential {
+    private func keychainRead(account: String, allowInteraction: Bool) throws -> SubsonicCredential {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: Self.keychainService,
+            kSecAttrService: self.keychainService,
             kSecAttrAccount: account,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
+            // Retain the query policy as well as the scoped legacy guard.
+            kSecUseAuthenticationUI: allowInteraction ? kSecUseAuthenticationUIAllow : kSecUseAuthenticationUIFail,
         ]
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = LoginKeychainAccess.perform(allowInteraction: allowInteraction) {
+            SecItemCopyMatching(query as CFDictionary, &result)
+        }
         guard status == errSecSuccess, let data = result as? Data else {
             self.log.error("subsonic.keychain.read.failed", ["status": Int(status), "account": account])
             throw SubsonicError.keychain(status, "read")
@@ -293,16 +318,20 @@ public actor SubsonicServerStore {
         return try JSONDecoder().decode(SubsonicCredential.self, from: data)
     }
 
-    private func keychainDelete(account: String) throws {
+    private func keychainDelete(account: String, allowInteraction: Bool = true) throws {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: Self.keychainService,
+            kSecAttrService: self.keychainService,
             kSecAttrAccount: account,
+            kSecUseAuthenticationUI: allowInteraction ? kSecUseAuthenticationUIAllow : kSecUseAuthenticationUIFail,
         ]
-        let status = SecItemDelete(query as CFDictionary)
+        let status = LoginKeychainAccess.perform(allowInteraction: allowInteraction) {
+            SecItemDelete(query as CFDictionary)
+        }
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw SubsonicError.keychain(status, "delete")
         }
+        self.credentialCache.removeValue(forKey: account)
         self.log.debug("subsonic.keychain.delete", ["account": account])
     }
 }

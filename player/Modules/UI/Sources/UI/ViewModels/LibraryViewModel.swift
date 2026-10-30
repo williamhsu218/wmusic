@@ -239,6 +239,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
     /// dismisses the alert.
     @Published public var rescanErrorMessage: String?
 
+    /// Import failures must be visible even when no scan could be started.
+    @Published public var importErrorMessage: String?
+
     // MARK: - Lightweight toast surface
 
     /// Transient confirmation toast (e.g. "Re-scanned «Title»"). Auto-cleared
@@ -1237,6 +1240,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
                     return QueueItem.make(from: t, artistName: name)
                 }
                 try await qp.play(items: items, startingAt: startIndex, shuffle: self.nowPlaying.shuffleOn)
+            } catch is CancellationError {
+                return
+
             } catch {
                 self.log.error("library.play.failed", ["error": String(reflecting: error)])
                 self.playbackErrorMessage = L10n.string("Could not play \"\(track.title ?? track.fileURL)\". Try re-scanning your library.")
@@ -1252,6 +1258,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
             try await self.engine.load(url)
             try await self.engine.play()
             self.log.debug("library.play", ["id": track.id ?? -1])
+        } catch is CancellationError {
+            return
+
         } catch {
             self.log.error("library.play.failed", ["error": String(reflecting: error)])
         }
@@ -1271,6 +1280,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
         }
         do {
             try await qp.play(items: items, startingAt: index, shuffle: shuffle)
+        } catch is CancellationError {
+            return
+
         } catch {
             self.log.error("library.playAll.failed", ["error": String(reflecting: error)])
             self.playbackErrorMessage = L10n.string("Could not play tracks. Try re-scanning your library.")
@@ -1385,6 +1397,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
         guard let qp = engine as? QueuePlayer else { return }
         do {
             try await qp.playAlbum(albumID, shuffle: shuffle)
+        } catch is CancellationError {
+            return
+
         } catch {
             self.log.error("library.playAlbum.failed", ["error": String(reflecting: error)])
             self.playbackErrorMessage = L10n.string("Could not play album.")
@@ -1424,6 +1439,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
         guard let qp = engine as? QueuePlayer, let artistID = track.artistID else { return }
         do {
             try await qp.playArtist(artistID)
+        } catch is CancellationError {
+            return
+
         } catch {
             self.log.error("library.playArtist.failed", ["error": String(reflecting: error)])
             self.playbackErrorMessage = L10n.string("Could not play artist.")
@@ -1667,7 +1685,9 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
             }
         }
         guard !updated.isEmpty else { return }
-        self.tracks.updateRows(for: updated)
+        await self.tracks.refreshRows(for: updated)
+        await self.albums.refresh(ids: Set(updated.compactMap(\.albumID)))
+        await self.nowPlaying.refreshMetadata(for: updated)
     }
 
     // MARK: - ReplayGain batch analysis

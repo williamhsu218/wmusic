@@ -55,6 +55,22 @@ public final class AlbumsViewModel: ObservableObject {
 
     // MARK: - Public API
 
+    /// Replace affected visible cards after an edit, keeping the current
+    /// gallery/filter, selection and scroll offset intact.
+    public func refresh(ids: Set<Int64>) async {
+        let visible = Set(self.albums.compactMap(\.id)).intersection(ids)
+        guard !visible.isEmpty else { return }
+        var updated: [Int64: Album] = [:]
+        for id in visible {
+            do { updated[id] = try await self.repository.fetch(id: id) }
+            catch { self.log.warning("albums.refresh.failed", ["id": id, "error": String(reflecting: error)]) }
+        }
+        let next = self.albums.map { album in album.id.flatMap { updated[$0] } ?? album }
+        if !updated.isEmpty {
+            self.albums = next
+        }
+    }
+
     /// Loads all albums sorted alphabetically.
     public func load() async {
         self.isLoading = true

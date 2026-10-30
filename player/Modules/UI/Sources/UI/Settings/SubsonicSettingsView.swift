@@ -13,9 +13,11 @@ import SwiftUI
 ///   `Test Connection` surfacing a capability list on success.
 public struct SubsonicSettingsView: View {
     @ObservedObject private var vm: SubsonicSettingsViewModel
+    private let onAddNAS: (() -> Void)?
 
-    public init(viewModel: SubsonicSettingsViewModel) {
+    public init(viewModel: SubsonicSettingsViewModel, onAddNAS: (() -> Void)? = nil) {
         self.vm = viewModel
+        self.onAddNAS = onAddNAS
     }
 
     public var body: some View {
@@ -93,14 +95,11 @@ public struct SubsonicSettingsView: View {
             Divider()
 
             HStack {
-                Button {
-                    self.vm.beginAddServer()
-                } label: {
-                    Label(L10n.string("Add Server"), systemImage: "plus")
-                }
-                .help(L10n.string("Add a new Subsonic-compatible server"))
-                .accessibilityLabel(L10n.string("Add new source server"))
-                .accessibilityIdentifier(A11y.SettingsIDs.addServer)
+                AddServerButton(
+                    identifier: A11y.SettingsIDs.addServer,
+                    onAddMusicServer: { self.vm.beginAddServer() },
+                    onAddNAS: self.onAddNAS
+                )
 
                 Spacer()
 
@@ -120,7 +119,7 @@ public struct SubsonicSettingsView: View {
     @ViewBuilder
     private var detail: some View {
         if self.isTrulyEmpty {
-            SubsonicEmptyState { self.vm.beginAddServer() }
+            SubsonicEmptyState(onAdd: { self.vm.beginAddServer() }, onAddNAS: self.onAddNAS)
         } else {
             SubsonicServerEditorView(vm: self.vm)
         }
@@ -193,6 +192,7 @@ private struct SubsonicServerRow: View {
 
 private struct SubsonicEmptyState: View {
     let onAdd: () -> Void
+    let onAddNAS: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -206,17 +206,46 @@ private struct SubsonicEmptyState: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
-            Button {
-                self.onAdd()
-            } label: {
-                Label(L10n.string("Add Server"), systemImage: "plus")
-            }
-            .keyboardShortcut(.defaultAction)
-            .accessibilityIdentifier(A11y.SettingsIDs.addServerEmpty)
-            .help(L10n.string("Adds a Subsonic-compatible server. You can add more than one and browse them side by side."))
+            AddServerButton(
+                identifier: A11y.SettingsIDs.addServerEmpty,
+                onAddMusicServer: self.onAdd,
+                onAddNAS: self.onAddNAS
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
+    }
+}
+
+/// Both add-server controls offer SMB so a Tailscale NAS never has to pass
+/// through the HTTP service editor or its Subsonic authentication fields.
+private struct AddServerButton: View {
+    let identifier: String
+    let onAddMusicServer: () -> Void
+    let onAddNAS: (() -> Void)?
+
+    var body: some View {
+        Group {
+            if let onAddNAS {
+                Menu {
+                    Button(action: onAddNAS) {
+                        Label(L10n.string("NAS / Tailscale (SMB)"), systemImage: "externaldrive.connected.to.line.below")
+                    }
+                    .accessibilityIdentifier(A11y.SettingsIDs.addNASServer)
+                    Button(action: self.onAddMusicServer) {
+                        Label(L10n.string("Music Server (Subsonic / Navidrome)"), systemImage: "server.rack")
+                    }
+                } label: {
+                    Label(L10n.string("Add Server"), systemImage: "plus")
+                }
+            } else {
+                Button(action: self.onAddMusicServer) {
+                    Label(L10n.string("Add Server"), systemImage: "plus")
+                }
+            }
+        }
+        .help(L10n.string("Connect a NAS music folder or a Subsonic-compatible music server"))
+        .accessibilityIdentifier(self.identifier)
     }
 }
 
@@ -259,6 +288,14 @@ private struct SubsonicServerEditorView: View {
                     SecureField(L10n.string("Password"), text: self.$vm.editor.secret)
                 } else {
                     SecureField(L10n.string("API Key"), text: self.$vm.editor.secret)
+                }
+                if self.vm.credentialNeedsUnlock {
+                    Button(L10n.string("Unlock Saved Credential…")) {
+                        Task { await self.vm.unlockStoredCredential() }
+                    }
+                    .disabled(self.vm.isUnlockingCredential)
+                    .help(L10n.string("Allow WMusic to read this server's saved password or API key in the macOS Keychain"))
+                    .accessibilityIdentifier("settings.sources.unlockCredential")
                 }
             }
 
@@ -346,7 +383,7 @@ private struct SubsonicServerEditorView: View {
                     Button(L10n.string("Test Connection")) {
                         Task { await self.vm.testCurrentEditor() }
                     }
-                    .disabled(self.vm.isTesting)
+                    .disabled(self.vm.isTesting || self.vm.isUnlockingCredential || self.vm.credentialNeedsUnlock)
                     .help(L10n.string("Ping this server and report its capabilities"))
                     .accessibilityLabel(L10n.string("Test connection to this server"))
 
@@ -364,7 +401,7 @@ private struct SubsonicServerEditorView: View {
                         Task { await self.vm.save() }
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(self.vm.editor.firstValidationError != nil)
+                    .disabled(self.vm.editor.firstValidationError != nil || self.vm.isUnlockingCredential)
                     .help(L10n.string("Save changes to this server (\u{2318}\u{21A9})"))
                     .accessibilityLabel(L10n.string("Save server settings"))
                 }

@@ -145,7 +145,7 @@ extension BocanCommands {
                     self.lyricsVM.forceFetch()
                 }
                 .help("Fetch matching online lyrics for the current track, replacing existing lyrics")
-                .disabled(self.vm.nowPlaying.nowPlayingTrackID == nil || self.lyricsVM.menuState.isFetching)
+                .disabled((self.vm.nowPlaying.nowPlayingTrackID == nil && self.vm.nowPlaying.nowPlayingSubsonicSongID == nil) || self.lyricsVM.menuState.isFetching)
             }
 
             Button("Clear Lyrics") {

@@ -289,8 +289,7 @@ public struct TagEditorSheet: View {
                 .keyboardShortcut(.escape)
             Button(L10n.string("Save")) {
                 Task {
-                    await self.vm.save()
-                    if self.vm.lastError == nil {
+                    if await self.vm.save() {
                         self.isPresented = false
                     }
                 }

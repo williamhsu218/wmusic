@@ -27,20 +27,58 @@ final class SubsonicSongTableCoordinator: NSObject, NSTableViewDelegate, NSMenuD
     var dataSource: SubsonicSongDiffableDataSource?
 
     private var paginationCooldown = false
+    private let sortDefaults: UserDefaults
+    private static let sortKey = "bocan.subsonicSongsTable.sort.v1"
 
-    init(parent: SubsonicSongTable) {
+    init(parent: SubsonicSongTable, sortDefaults: UserDefaults = .standard) {
         self.parent = parent
+        self.sortDefaults = sortDefaults
     }
 
     func updateRows(_ newRows: [SubsonicSongTableRow]) {
-        self.rows = newRows
         self.rowsByID = Dictionary(newRows.map { ($0.id, $0) }) { _, new in new }
+        let previousIDs = Set(self.applied.ids)
+        self.rows = self.applied.ids.compactMap { self.rowsByID[$0] }
+            + newRows.filter { !previousIDs.contains($0.id) }
+        self.sortRows(using: self.tableView?.sortDescriptors.first)
     }
 
-    /// Moves the table selection onto the now-playing row, but only when the
-    /// now-playing identity changes. Mirrors the local library's
-    /// `TracksView.syncSelectionToNowPlaying`: between track changes the user is
-    /// free to select other rows. No-op when the row isn't loaded yet.
+    /// Resolve selection and playback through the diffable identifiers, never
+    /// through the view model's independently ordered catalog indexes.
+    func playRow(withID id: String) {
+        guard let dataSource = self.dataSource else { return }
+        let displayed = dataSource.snapshot().itemIdentifiers.compactMap { self.rowsByID[$0] }
+        guard let index = displayed.firstIndex(where: { $0.id == id }) else { return }
+        self.parent.actions.playNow(displayed, index)
+    }
+
+    func applyDisplayedRows(reloading changed: [String] = []) {
+        guard let dataSource = self.dataSource else { return }
+        let ids = self.rows.map(\.id)
+        let existing = dataSource.snapshot().itemIdentifiers
+        let selectedIDs = self.tableView?.selectedRowIndexes.compactMap {
+            dataSource.itemIdentifier(forRow: $0)
+        } ?? []
+        let existingSet = Set(existing)
+        let reload = changed.filter { existingSet.contains($0) && self.rowsByID[$0] != nil }
+        guard ids != existing || !reload.isEmpty else {
+            self.applied.ids = ids
+            return
+        }
+        var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(ids)
+        snapshot.reloadItems(reload)
+        dataSource.apply(snapshot, animatingDifferences: false)
+        self.applied.ids = ids
+        self.hasAppliedInitialSnapshot = true
+        let selectedSet = Set(selectedIDs)
+        let selected = IndexSet(ids.indices.filter { selectedSet.contains(ids[$0]) })
+        self.tableView?.selectRowIndexes(selected, byExtendingSelection: false)
+    }
+
+    /// Follow the playing identity without moving the user's scroll position.
+    /// Between track changes the user remains free to select other rows.
     func syncSelectionToNowPlaying(_ rowID: String?) {
         guard rowID != self.lastNowPlayingRowID else { return }
         self.lastNowPlayingRowID = rowID
@@ -49,7 +87,6 @@ final class SubsonicSongTableCoordinator: NSObject, NSTableViewDelegate, NSMenuD
               let index = self.applied.ids.firstIndex(of: rowID) else { return }
         guard tableView.selectedRowIndexes != IndexSet(integer: index) else { return }
         tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-        tableView.scrollRowToVisible(index)
     }
 
     /// Drag payload for a row, used to drag a streamed song into the queue (#332).
@@ -189,8 +226,8 @@ final class SubsonicSongTableCoordinator: NSObject, NSTableViewDelegate, NSMenuD
     }
 
     func tableView(_ tableView: NSTableView, accessibilityLabelForRow row: Int) -> String? {
-        guard row < self.rows.count else { return nil }
-        let r = self.rows[row]
+        guard let id = self.dataSource?.itemIdentifier(forRow: row),
+              let r = self.rowsByID[id] else { return nil }
         let dur = r.duration > 0 ? String(format: "%d:%02d", r.duration / 60, r.duration % 60) : ""
         return "\(r.title), \(r.artist), \(r.album), \(dur)"
     }
@@ -199,59 +236,73 @@ final class SubsonicSongTableCoordinator: NSObject, NSTableViewDelegate, NSMenuD
 
     func handleSortChanged(in tableView: NSTableView) {
         guard let desc = tableView.sortDescriptors.first else { return }
+        self.sortDefaults.set(["key": desc.key ?? "", "ascending": desc.ascending], forKey: Self.sortKey)
+        self.sortRows(using: desc)
+        self.applyDisplayedRows()
+    }
+
+    func restoreSort(in tableView: NSTableView) {
+        guard let saved = self.sortDefaults.dictionary(forKey: Self.sortKey),
+              let key = saved["key"] as? String,
+              let ascending = saved["ascending"] as? Bool else { return }
+        tableView.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+    }
+
+    private func sortRows(using descriptor: NSSortDescriptor?) {
+        guard let desc = descriptor else { return }
         let asc = desc.ascending
+        let previousOrder = Dictionary(uniqueKeysWithValues: self.rows.enumerated().map { ($0.element.id, $0.offset) })
+        func ordered<T: Comparable>(_ a: T, _ b: T, _ lhs: SubsonicSongTableRow, _ rhs: SubsonicSongTableRow) -> Bool {
+            if a == b { return previousOrder[lhs.id, default: 0] < previousOrder[rhs.id, default: 0] }
+            return asc ? a < b : a > b
+        }
         switch desc.key {
         case "title":
-            self.rows.sort { asc ? $0.title < $1.title : $0.title > $1.title }
+            self.rows.sort { ordered($0.title, $1.title, $0, $1) }
 
         case "artist":
-            self.rows.sort { asc ? $0.artist < $1.artist : $0.artist > $1.artist }
+            self.rows.sort { ordered($0.artist, $1.artist, $0, $1) }
 
         case "album":
-            self.rows.sort { asc ? $0.album < $1.album : $0.album > $1.album }
+            self.rows.sort { ordered($0.album, $1.album, $0, $1) }
 
         case "year":
-            self.rows.sort { asc ? $0.year < $1.year : $0.year > $1.year }
+            self.rows.sort { ordered($0.year, $1.year, $0, $1) }
 
         case "genre":
-            self.rows.sort { asc ? $0.genre < $1.genre : $0.genre > $1.genre }
+            self.rows.sort { ordered($0.genre, $1.genre, $0, $1) }
 
         case "duration":
-            self.rows.sort { asc ? $0.duration < $1.duration : $0.duration > $1.duration }
+            self.rows.sort { ordered($0.duration, $1.duration, $0, $1) }
 
         case "trackNum":
-            self.rows.sort { asc ? $0.trackNumber < $1.trackNumber : $0.trackNumber > $1.trackNumber }
+            self.rows.sort { ordered($0.trackNumber, $1.trackNumber, $0, $1) }
 
         case "bitrate":
-            self.rows.sort { asc ? $0.bitrate < $1.bitrate : $0.bitrate > $1.bitrate }
+            self.rows.sort { ordered($0.bitrate, $1.bitrate, $0, $1) }
 
         case "rating":
-            self.rows.sort { asc ? $0.rating < $1.rating : $0.rating > $1.rating }
+            self.rows.sort { ordered($0.rating, $1.rating, $0, $1) }
 
         case "starred":
-            self.rows.sort { asc ? (!$0.starred && $1.starred) : ($0.starred && !$1.starred) }
+            self.rows.sort { ordered($0.starred ? 1 : 0, $1.starred ? 1 : 0, $0, $1) }
 
         case "source":
-            self.rows.sort { asc ? $0.serverName < $1.serverName : $0.serverName > $1.serverName }
+            self.rows.sort { ordered($0.serverName, $1.serverName, $0, $1) }
 
         default:
             return
         }
 
-        let newIDs = self.rows.map(\.id)
-        self.applied.ids = newIDs
-        var snap = NSDiffableDataSourceSnapshot<Int, String>()
-        snap.appendSections([0])
-        snap.appendItems(newIDs)
-        self.dataSource?.apply(snap, animatingDifferences: false)
     }
 
     // MARK: Actions
 
     @objc func doubleClickAction(_ sender: NSTableView) {
         let row = sender.clickedRow
-        guard row >= 0 else { return }
-        self.parent.actions.playNow(row)
+        guard row >= 0, row < sender.numberOfRows else { return }
+        guard let id = self.dataSource?.itemIdentifier(forRow: row) else { return }
+        self.playRow(withID: id)
     }
 
     @objc func toggleColumnVisibility(_ sender: NSMenuItem) {
@@ -277,9 +328,10 @@ final class SubsonicSongTableCoordinator: NSObject, NSTableViewDelegate, NSMenuD
         let selectedRows = Array(tv.selectedRowIndexes).sorted()
         guard !selectedRows.isEmpty else { return }
 
+        let selectedID = selectedRows.first.flatMap { self.dataSource?.itemIdentifier(forRow: $0) }
         let playItem = ActionMenuItem(L10n.string("Play")) { [weak self] in
-            guard let first = selectedRows.first else { return }
-            self?.parent.actions.playNow(first)
+            guard let selectedID else { return }
+            self?.playRow(withID: selectedID)
         }
         menu.addItem(playItem)
 

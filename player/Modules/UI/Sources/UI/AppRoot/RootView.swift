@@ -218,7 +218,7 @@ public struct BocanRootView: View {
             Task { @MainActor in
                 var urls: [URL] = []
                 for provider in providers {
-                    if let url = await Self.loadURL(from: provider) {
+                    if let url = await FileDrop.loadURL(from: provider) {
                         urls.append(url)
                     }
                 }
@@ -319,6 +319,14 @@ public struct BocanRootView: View {
                 Button(L10n.string("OK")) { self.vm.playbackErrorMessage = nil }
             } message: {
                 Text(self.vm.playbackErrorMessage ?? "")
+            }
+            .alert(
+                L10n.string("Import Failed"),
+                isPresented: self.importErrorBinding
+            ) {
+                Button(L10n.string("OK")) { self.vm.importErrorMessage = nil }
+            } message: {
+                Text(self.vm.importErrorMessage ?? "")
             }
             .alert(
                 L10n.string("Re-scan Failed"),
@@ -567,6 +575,17 @@ public struct BocanRootView: View {
         )
     }
 
+    private var importErrorBinding: Binding<Bool> {
+        Binding(
+            get: { self.vm.importErrorMessage != nil },
+            set: {
+                if !$0 {
+                    self.vm.importErrorMessage = nil
+                }
+            }
+        )
+    }
+
     private var tagEditorBinding: Binding<Bool> {
         Binding(
             get: { self.tagEditorVM != nil },
@@ -584,16 +603,6 @@ public struct BocanRootView: View {
                 }
             }
         )
-    }
-
-    // MARK: - Drop helper
-
-    private static func loadURL(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                continuation.resume(returning: url)
-            }
-        }
     }
 }
 

@@ -827,7 +827,10 @@ extension BocanApp {
         // ADR-035: Subsonic infra is built before the scrobble service so
         // its provider can write through to the active Subsonic servers.
         let subsonicRepo = SubsonicServerRepository(database: db)
-        let subsonicStore = SubsonicServerStore(repository: subsonicRepo)
+        let subsonicStore = SubsonicServerStore(
+            repository: subsonicRepo,
+            keychainService: E2EEnvironment.subsonicCredentialsService
+        )
         let subsonicService = SubsonicService(store: subsonicStore)
         let subsonicAnnotations = SubsonicAnnotations(service: subsonicService)
         let subsonicMonitor = SubsonicConnectionMonitor(service: subsonicService)
@@ -1039,7 +1042,9 @@ extension BocanApp {
             fetcher: OnlineLyricsClient(),
             editService: lvm.metadataEditService
         )
-        let lyricsViewModel = LyricsViewModel(service: lsvc)
+        let lyricsViewModel = LyricsViewModel(service: lsvc, remoteFetcher: RemoteLyricsProvider(
+            server: subsonicService, cache: SubsonicRepositoryMetadataCache(repository: subsonicRepo)
+        ))
         let visualizerViewModel = VisualizerViewModel(engine: eng, e2eLiveness: E2EEnvironment.isActive)
 
         // Wire quit-guard references so AppDelegate can check live background-work

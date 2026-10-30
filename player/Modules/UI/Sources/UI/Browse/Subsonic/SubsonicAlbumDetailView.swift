@@ -212,7 +212,8 @@ public struct SubsonicAlbumDetailView: View {
 
     private func makeActions(_ songs: [Song]) -> SubsonicSongTableActions {
         SubsonicSongTableActions(
-            playNow: { index in
+            playNow: { displayedRows, index in
+                let songs = displayedRows.map(\.song)
                 let sid = self.serverID
                 Task {
                     await self.library.play(

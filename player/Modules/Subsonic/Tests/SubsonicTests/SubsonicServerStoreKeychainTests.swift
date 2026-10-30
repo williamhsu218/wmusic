@@ -26,10 +26,12 @@ private func subsonicKeychainAvailable() -> Bool {
 
 @Suite("SubsonicServerStore", .serialized, .enabled(if: subsonicKeychainAvailable()))
 struct SubsonicServerStoreTests {
-    private func makeStore() async throws -> (SubsonicServerStore, SubsonicServerRepository) {
+    private func makeStore(
+        keychainService: String = "wmusic.tests.credentials.\(UUID().uuidString)"
+    ) async throws -> (SubsonicServerStore, SubsonicServerRepository) {
         let db = try await Persistence.Database(location: .inMemory)
         let repo = SubsonicServerRepository(database: db)
-        return (SubsonicServerStore(repository: repo), repo)
+        return (SubsonicServerStore(repository: repo, keychainService: keychainService), repo)
     }
 
     private func makeServer(name: String = "Home") -> SubsonicServer {
@@ -185,5 +187,45 @@ struct SubsonicServerStoreTests {
         let dto = try await repo.fetch(id: server.id)
         #expect(dto?.capabilitiesJSON == Data("{}".utf8))
         try? await store.remove(id: server.id)
+    }
+
+    @Test("an authorized credential is cached for the session; a fresh store reads Keychain")
+    func cachesAuthorizedCredential() async throws {
+        let service = "wmusic.tests.cache.\(UUID().uuidString)"
+        let (store, repo) = try await self.makeStore(keychainService: service)
+        let server = self.makeServer()
+        try await store.add(server, secret: "original-fixture")
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: server.keychainAccount,
+        ]
+        defer { _ = SecItemDelete(query as CFDictionary) }
+        let replacement = try JSONEncoder().encode(SubsonicCredential(kind: "tokenSalt", secret: "changed-fixture"))
+        #expect(SecItemUpdate(query as CFDictionary, [kSecValueData: replacement] as CFDictionary) == errSecSuccess)
+        #expect(try await store.secret(for: server.id) == "original-fixture")
+        let fresh = SubsonicServerStore(repository: repo, keychainService: service)
+        #expect(try await fresh.secret(for: server.id) == "changed-fixture")
+        try await store.update(server, newSecret: "updated-fixture")
+        #expect(try await store.secret(for: server.id) == "updated-fixture")
+        try await store.remove(id: server.id)
+        await #expect(throws: (any Error).self) { _ = try await store.secret(for: server.id) }
+    }
+
+    @Test("orphan cleanup is scoped to its namespace and invalidates cached orphan credentials")
+    func orphanCleanupIsIsolated() async throws {
+        let serviceA = "wmusic.tests.orphanA.\(UUID().uuidString)"
+        let serviceB = "wmusic.tests.orphanB.\(UUID().uuidString)"
+        let (storeA, repoA) = try await self.makeStore(keychainService: serviceA)
+        let (storeB, repoB) = try await self.makeStore(keychainService: serviceB)
+        let server = self.makeServer()
+        try await storeA.add(server, secret: "fixture-a")
+        try await storeB.add(server, secret: "fixture-b")
+        try await repoA.delete(id: server.id)
+        try await storeA.migrateOrphans()
+        await #expect(throws: (any Error).self) { _ = try await storeA.secret(for: server.id) }
+        let freshB = SubsonicServerStore(repository: repoB, keychainService: serviceB)
+        #expect(try await freshB.secret(for: server.id) == "fixture-b")
+        try await storeB.remove(id: server.id)
     }
 }

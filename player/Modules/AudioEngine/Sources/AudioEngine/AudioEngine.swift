@@ -35,8 +35,13 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
     let presets: PresetStore
     var decoder: (any Decoder)?
     var pump: BufferPump?
+    var pumpConfigurationGeneration: UInt64 = 0
+    /// Last valid render position survives the node clock being reset by HAL.
+    var lastKnownPlaybackTime: TimeInterval = 0
     // swiftlint:disable identifier_name
-    var _currentTime: TimeInterval = 0
+    var _currentTime: TimeInterval = 0 {
+        didSet { self.lastKnownPlaybackTime = self._currentTime }
+    }
     var _duration: TimeInterval = 0
     /// Sample-time baseline for converting the node's cumulative `sampleTime` into a
     /// 0-based position. The node's `sampleTime` never resets across a gapless
@@ -110,13 +115,18 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
     public var currentTime: TimeInterval {
         get async {
             let playerNode = self.graph.playerNode
-            guard self._state == .playing,
+            guard self._state == .playing else { return self._currentTime }
+            guard self.graph.engine.isRunning,
+                  playerNode.isPlaying,
                   let renderTime = playerNode.lastRenderTime,
-                  let playerTime = playerNode.playerTime(forNodeTime: renderTime) else { return self._currentTime }
+                  renderTime.isSampleTimeValid || renderTime.isHostTimeValid,
+                  let playerTime = playerNode.playerTime(forNodeTime: renderTime),
+                  playerTime.sampleTime >= self._playerTimeOffset else { return self.lastKnownPlaybackTime }
 
-            let rate = playerNode.outputFormat(forBus: 0).sampleRate
             let adjustedFrames = playerTime.sampleTime - self._playerTimeOffset
-            return self._currentTime + AudioTime.timeInterval(for: adjustedFrames, sampleRate: rate)
+            let position = self._currentTime + AudioTime.timeInterval(for: adjustedFrames, sampleRate: playerTime.sampleRate)
+            self.lastKnownPlaybackTime = position
+            return position
         }
     }
 
@@ -157,16 +167,8 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
         self.streamTitleUpdates = AsyncStream { titleContinuation = $0 }
         self.streamTitleContinuation = titleContinuation
 
-        // When AVAudioEngine reconfigures itself (sample-rate change, device plug/unplug)
-        // it silently removes all installed taps from the mixer. We must tear down the
-        // AudioTap ourselves so the AsyncStream continuation is properly finished,
-        // allowing the VisualizerViewModel's restart loop to reconnect cleanly.
-        NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: self.graph.engine,
-            queue: nil
-        ) { [weak self] _ in
-            Task { [weak self] in await self?.stopTap() }
+        self.graph.onConfigurationChange { [weak self] in
+            Task { [weak self] in await self?.handleOutputConfigurationChange() }
         }
     }
 
@@ -265,6 +267,12 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
 
     func performPlay() async throws {
         guard let dec = decoder else { return }
+        // A live Swift pump does not prove that HAL or its node is still alive.
+        // Check this BEFORE either redundant-play or paused-resume fast paths.
+        if await self.outputNeedsRebuild() {
+            try await self.rebuildOutput(resumeAfter: true)
+            return
+        }
         // Already playing with a live pump: a redundant play() (double-tap, or a
         // remote command racing the button) is a no-op, not a pump rebuild.
         if self._state == .playing, self.pump != nil {
@@ -273,6 +281,7 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
         let start = Date()
         self.log.debug("engine.play.start")
 
+        let configurationGeneration = self.graph.configurationGeneration
         do {
             try self.graph.start()
         } catch {
@@ -303,10 +312,11 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
             decoder: dec,
             playerNode: playerNode,
             outputFormat: outputFmt,
-            maxDuration: segmentEndTime.map { $0 - self.segmentStart },
+            maxDuration: segmentEndTime.map { max(0, $0 - self.segmentStart - self._currentTime) },
             gain: self.replayGainLinear(for: self.currentReplayGain)
         )
         self.pump = newPump
+        self.pumpConfigurationGeneration = configurationGeneration
 
         let pumpID = newPump.id
         // [weak self]: the pump stores this closure (engine → pump → onEnded),
@@ -329,8 +339,7 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
     }
 
     /// Resume from pause with a live pump: restart the node, its FIFO is
-    /// intact. Recreating the pump would deadlock (pump.stop() awaits
-    /// dataPlayedBack callbacks that never fire on a paused node).
+    /// intact. Output interruptions take the rebuild path before reaching here.
     private func resumePausedNode(start: Date) async {
         let playerNode = self.graph.playerNode
         playerNode.volume = 0 // fade in from the muted state we entered on pause
@@ -340,6 +349,7 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
         // the offset to the resume point or the live term re-counts everything
         // played before the pause and the position races ahead each cycle.
         if let renderTime = playerNode.lastRenderTime,
+           renderTime.isSampleTimeValid || renderTime.isHostTimeValid,
            let playerTime = playerNode.playerTime(forNodeTime: renderTime) {
             self._playerTimeOffset = playerTime.sampleTime
         }
@@ -355,16 +365,12 @@ public actor AudioEngine: Transport, AudioGraphInsertionPoint {
     }
 
     func performPause() async {
+        guard self._state == .playing else { return }
         self.log.debug("engine.pause")
         let playerNode = self.graph.playerNode
         // Capture position *before* the fade so the displayed time doesn't
         // tick forward during the ramp.
-        if let time = playerNode.lastRenderTime,
-           let playerTime = playerNode.playerTime(forNodeTime: time) {
-            let rate = playerNode.outputFormat(forBus: 0).sampleRate
-            let adjustedFrames = playerTime.sampleTime - self._playerTimeOffset
-            self._currentTime += AudioTime.timeInterval(for: adjustedFrames, sampleRate: rate)
-        }
+        self._currentTime = await self.currentTime
         await self.fadePlayerNode(to: 0)
         playerNode.pause()
         self.emit(.paused)

@@ -55,16 +55,14 @@ public extension AudioEngine {
     /// restarts the position clock from there, as a seek does, since the
     /// rebuilt node counts from its own frame 0.
     ///
-    /// Left as it is when the engine moved to another track during the
-    /// rebuild (a heard crossfade settled), for a live stream, which cannot
-    /// seek, and for a CUE segment, which positions itself.
+    /// A live stream cannot seek. CUE positions are relative to the segment.
     func rewindForRebuild(to position: TimeInterval, on before: (any Decoder)?) async {
-        guard let decoder = self.decoder, decoder === before,
-              self.segmentEndTime == nil, !self.isLiveStream else { return }
+        guard let decoder = self.decoder, decoder === before else { return }
+        self._currentTime = position
+        self._playerTimeOffset = 0
+        guard !self.isLiveStream else { return }
         do {
-            try await decoder.seek(to: position)
-            self._currentTime = position
-            self._playerTimeOffset = 0
+            try await decoder.seek(to: self.segmentStart + position)
         } catch {
             // The rebuilt pump plays on from the decoder's read position.
             self.log.warning("audio.device.rewind.failed", [
@@ -88,16 +86,24 @@ public extension AudioEngine {
         // because it already holds the gate.
         guard await self.acquireTransport() else { return }
         defer { self.releaseTransport() }
-
         let resumeAfter = self.isPlaying
         self.log.notice("audio.device.reconfigure.start", [
             "device": device?.name ?? "system-default",
             "wasPlaying": resumeAfter,
         ])
-        await self.fadePlayerNode(to: 0)
-        // Where the listener is, read while the node still reports it. The
-        // decoder has read up to four buffers (~0.8 s) past this.
+        do {
+            try await self.rebuildOutput(resumeAfter: resumeAfter)
+        } catch {
+            self.log.error("audio.device.reconfigure.resume.failed", ["error": String(reflecting: error)])
+        }
+    }
+
+    /// Shared by route changes, configuration notifications and Play's health
+    /// check. Caller holds the transport gate; no old-format FIFO survives.
+    internal func rebuildOutput(resumeAfter: Bool) async throws {
         let heardPosition = await self.currentTime
+        self.stopTap()
+        await self.fadePlayerNode(to: 0)
         self.graph.playerNode.stop()
         // A crossfade or gapless hand-over lives in the pump, which the
         // rebuild replaces. A heard one completes, so the resume below plays
@@ -106,8 +112,10 @@ public extension AudioEngine {
         // sandbox, where the player has already let go of the file's scope.
         let unheard = self.pendingCrossfade
         let outgoing = self.decoder
-        let heard = await self.pump?.stop(keepingOpen: unheard?.decoder) ?? false
+        let oldPump = self.pump
+        // Ignore already-queued callbacks from the retiring pump during awaits.
         self.pump = nil
+        let heard = await oldPump?.stop(keepingOpen: unheard?.decoder) ?? false
         var carried: PendingCrossfade?
         if heard {
             await self.settleCrossfade(heard: true, reason: "device")
@@ -115,26 +123,40 @@ public extension AudioEngine {
             carried = unheard
             self.pendingCrossfade = nil
         }
+        // Separate gapless pumps also contain output-rate converters.
+        await self.cancelGaplessNext()
         self.graph.reset()
-        await self.rewindForRebuild(to: heardPosition, on: outgoing)
+        // The pump reports the last crossfade heard for the whole incoming
+        // track, long after its transition moved the engine onto it, so
+        // `heard` alone does not mean the track changed here. Only a
+        // transition settled just now puts the listener at the incoming
+        // track's start; otherwise they are still on the track that was
+        // playing, at the heard position. A load that replaced the track
+        // during the awaits positions itself and is left alone.
+        if heard, let settled = unheard?.decoder, self.decoder === settled {
+            await self.rewindForRebuild(to: self._currentTime, on: settled)
+        } else {
+            await self.rewindForRebuild(to: heardPosition, on: outgoing)
+        }
         if resumeAfter {
-            // Best-effort resume; if the new device fails to open, swallow the
-            // error here (the public state stream will surface .failed).
             do {
                 try await self.performPlay()
-                self.log.notice("audio.device.reconfigure.resumed", ["device": device?.name ?? "?"])
+                self.log.notice("audio.device.reconfigure.resumed")
                 if let carried {
                     await self.rearm(carried, after: outgoing)
                 }
             } catch {
                 self.log.error("audio.device.reconfigure.resume.failed", ["error": String(reflecting: error)])
                 await carried?.decoder.close()
+                let ae = error as? AudioEngineError ?? .engineStartFailed(underlying: error)
+                self.emit(.failed(ae))
+                throw ae
             }
         } else {
             // Paused: the next play builds a pump from scratch, and the
             // boundary becomes a normal load, as before.
             await carried?.decoder.close()
-            self.log.notice("audio.device.reconfigure.end", ["device": device?.name ?? "?"])
+            self.log.notice("audio.device.reconfigure.end")
         }
     }
 }

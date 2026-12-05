@@ -27,13 +27,27 @@ public final class EngineGraph: @unchecked Sendable {
     let mixer: AVAudioMixerNode
 
     private let log = AppLogger.make(.audio)
-    private var isRunning = false
+    private let configurationChanges = ConfigurationChanges()
+    private var configurationObserver: NSObjectProtocol?
+
+    /// Read synchronously before reusing a pump, even if the notification's
+    /// actor task is still waiting behind a user transport command.
+    var configurationGeneration: UInt64 {
+        self.configurationChanges.generation
+    }
+
+    func onConfigurationChange(_ handler: @Sendable @escaping () -> Void) {
+        self.configurationChanges.setHandler(handler)
+    }
 
     // MARK: - Computed properties
 
     /// The output sample rate as reported by the hardware (after `prepare()`).
     public var outputSampleRate: Double {
-        self.engine.outputNode.outputFormat(forBus: 0).sampleRate
+        if self.engine.isInManualRenderingMode {
+            return self.engine.manualRenderingFormat.sampleRate
+        }
+        return self.engine.outputNode.outputFormat(forBus: 0).sampleRate
     }
 
     // MARK: - Init
@@ -56,16 +70,23 @@ public final class EngineGraph: @unchecked Sendable {
             to: self.mixer
         )
 
-        // AVAudioEngine can stop itself when the hardware configuration changes
-        // (device plug/unplug, sample-rate change, etc.). Reset isRunning so the
-        // next call to start() doesn't skip the restart.
-        NotificationCenter.default.addObserver(
+        // The callback runs on AVFoundation's queue. Only mark invalidation
+        // here; the owning actor rebuilds the graph and pump under its gate.
+        let changes = self.configurationChanges
+        let log = self.log
+        self.configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: self.engine,
             queue: nil
-        ) { [weak self] _ in
-            self?.isRunning = false
-            self?.log.debug("engine.configChange")
+        ) { _ in
+            changes.changed()
+            log.debug("engine.configChange")
+        }
+    }
+
+    deinit {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
         }
     }
 
@@ -74,8 +95,6 @@ public final class EngineGraph: @unchecked Sendable {
     /// Prepare and start the engine.
     public func start() throws {
         guard !self.engine.isRunning else { return }
-        // Sync local flag — could have been stopped externally (interruption / device change).
-        self.isRunning = false
 
         // Reconnect the entire signal chain with the confirmed hardware rate.
         // With format:nil AVAudioEngine can cache a stale rate from a prior run
@@ -84,16 +103,17 @@ public final class EngineGraph: @unchecked Sendable {
         // them at 44100/48000× speed — audibly slower/lower-pitched.
         // outputNode.outputFormat is provided by the system device driver and is valid
         // before prepare(); graph modifications must not happen after prepare().
-        let hwRate = self.engine.outputNode.outputFormat(forBus: 0).sampleRate
-        if hwRate > 0, let fmt = StereoLayout.format(sampleRate: hwRate) {
-            self.dsp.disconnect(engine: self.engine, playerNode: self.playerNode)
-            self.dsp.connect(
-                format: fmt,
-                engine: self.engine,
-                from: self.playerNode,
-                to: self.mixer
-            )
+        let hwRate = self.outputSampleRate
+        guard hwRate.isFinite, hwRate > 0, let fmt = StereoLayout.format(sampleRate: hwRate) else {
+            throw AudioEngineError.outputDeviceUnavailable
         }
+        self.dsp.disconnect(engine: self.engine, playerNode: self.playerNode)
+        self.dsp.connect(
+            format: fmt,
+            engine: self.engine,
+            from: self.playerNode,
+            to: self.mixer
+        )
 
         // Request a larger hardware I/O buffer to tolerate scheduling jitter
         // from WindowServer activity (menu tracking, window compositing, new
@@ -101,12 +121,13 @@ public final class EngineGraph: @unchecked Sendable {
         // tight enough that a single missed cycle produces an audible pop.
         // 1024 frames ≈ 21.3 ms: doubles the HAL deadline with no perceptible
         // latency increase for music playback (not a real-time DAW).
-        self.configureIOBufferSize(frames: 1024)
+        if !self.engine.isInManualRenderingMode {
+            self.configureIOBufferSize(frames: 1024)
+        }
 
         self.engine.prepare()
         do {
             try self.engine.start()
-            self.isRunning = true
             self.log.debug("engine.started", ["sampleRate": self.outputSampleRate])
         } catch {
             throw AudioEngineError.engineStartFailed(underlying: error)
@@ -160,16 +181,38 @@ public final class EngineGraph: @unchecked Sendable {
 
     /// Stop the engine without tearing down the graph.
     public func stop() {
-        guard self.isRunning else { return }
         self.engine.stop()
-        self.isRunning = false
         self.log.debug("engine.stopped")
     }
 
     /// Reset the engine graph for reuse (e.g. after a device change).
     public func reset() {
+        self.engine.stop()
         self.engine.reset()
-        self.isRunning = false
         self.log.debug("engine.reset")
+    }
+}
+
+/// Notification delivery is outside the audio actor. Protect just the
+/// invalidation counter and callback; AVFoundation mutations stay on the actor.
+private final class ConfigurationChanges: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: UInt64 = 0
+    private var handler: (@Sendable () -> Void)?
+
+    var generation: UInt64 {
+        self.lock.withLock { self.value }
+    }
+
+    func setHandler(_ handler: @Sendable @escaping () -> Void) {
+        self.lock.withLock { self.handler = handler }
+    }
+
+    func changed() {
+        let callback = self.lock.withLock {
+            self.value &+= 1
+            return self.handler
+        }
+        callback?()
     }
 }

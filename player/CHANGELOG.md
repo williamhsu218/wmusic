@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+蓝牙断连或音频输出中断后，重新播放会重建音频输出并恢复正常速度与音调；暂停中的音乐保持暂停。
+
 WMusic 图标改为融合 W 字形的音符，播放器用途更直观。
 
 ## WMusic 1.0.1 (2026-09-30)

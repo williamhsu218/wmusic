@@ -42,6 +42,7 @@ extension AudioEngine {
         // for the new track without stopping the player node.
         let playerNode = self.graph.playerNode
         if let renderTime = playerNode.lastRenderTime,
+           renderTime.isSampleTimeValid || renderTime.isHostTimeValid,
            let playerTime = playerNode.playerTime(forNodeTime: renderTime) {
             self._playerTimeOffset = playerTime.sampleTime
         } else {
@@ -169,6 +170,7 @@ extension AudioEngine {
         // stopping the node, as the gapless transition does.
         let playerNode = self.graph.playerNode
         if let renderTime = playerNode.lastRenderTime,
+           renderTime.isSampleTimeValid || renderTime.isHostTimeValid,
            let playerTime = playerNode.playerTime(forNodeTime: renderTime) {
             self._playerTimeOffset = playerTime.sampleTime
         } else {

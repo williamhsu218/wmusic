@@ -169,7 +169,8 @@ public struct LyricsView: View {
                             SyncedLineRow(
                                 line: line,
                                 isCurrent: idx == self.vm.currentLineIndex,
-                                font: self.vm.fontSizeKey.font
+                                font: self.vm.fontSizeKey.font,
+                                lyricTime: self.vm.lyricTime(at:)
                             ) { self.onSeek(self.vm.playbackPosition(for: line)) }
                                 .id(idx)
                         }
@@ -212,21 +213,27 @@ private struct SyncedLineRow: View {
     let line: LyricsDocument.LyricsLine
     let isCurrent: Bool
     let font: Font
+    let lyricTime: (Date) -> TimeInterval
     let onTap: () -> Void
 
     var body: some View {
         Button(action: self.onTap) {
-            Text(self.line.text)
-                .font(self.font)
-                .fontWeight(self.isCurrent ? .semibold : .regular)
-                .foregroundStyle(self.isCurrent ? Color.accentColor : Color.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .animation(.easeInOut(duration: 0.2), value: self.isCurrent)
+            LyricsLineText(
+                line: self.line,
+                isCurrent: self.isCurrent,
+                font: self.font.weight(self.isCurrent ? .semibold : .regular),
+                translationFont: .callout,
+                activeColor: .accentColor,
+                inactiveColor: .secondary,
+                alignment: .center,
+                lyricTime: self.lyricTime
+            )
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .animation(.easeInOut(duration: 0.2), value: self.isCurrent)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(self.line.text)
+        .accessibilityLabel(self.line.spokenText)
         .accessibilityAddTraits(self.isCurrent ? [.isSelected] : [])
         .help(L10n.string("Jumps playback to this line."))
         .accessibilityHint(L10n.string("Seek to this line"))

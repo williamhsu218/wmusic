@@ -9,6 +9,7 @@ import Observability
 public actor KugouLyricsClient: LRClibClientProtocol {
     private let session: URLSession
     private let limiter = RateLimiter(maxRequests: 1, per: 1)
+    private let log = AppLogger.make(.network)
 
     public init(session: URLSession = .shared) { self.session = session }
 
@@ -37,6 +38,9 @@ public actor KugouLyricsClient: LRClibClientProtocol {
                 }.sorted { $0.1 > $1.1 }
                 for (candidate, _) in ranked.prefix(3) {
                     guard attempted.insert(candidate.id).inserted else { continue }
+                    if let doc = await self.wordTimed(candidate) {
+                        return doc
+                    }
                     do {
                         let lyric: LyricResponse = try self.decode(await self.request("download", items: [
                             .init(name: "id", value: candidate.id), .init(name: "accesskey", value: candidate.accesskey),
@@ -66,6 +70,26 @@ public actor KugouLyricsClient: LRClibClientProtocol {
     public func search(artist: String?, title: String?, album: String?) async throws -> [LyricsDocument] {
         guard let artist, let title, let doc = try await self.get(artist: artist, title: title, album: album, duration: 0) else { return [] }
         return [doc]
+    }
+
+    /// The candidate's KRC lyrics, which time each word and may carry a
+    /// translation, or nil when they cannot be had; the caller then falls
+    /// back to the plain line-timed lyrics.
+    private func wordTimed(_ candidate: Candidate) async -> LyricsDocument? {
+        do {
+            let lyric: LyricResponse = try self.decode(await self.request("download", items: [
+                .init(name: "id", value: candidate.id), .init(name: "accesskey", value: candidate.accesskey),
+                .init(name: "fmt", value: "krc"), .init(name: "charset", value: "utf8"),
+            ]))
+            guard lyric.status == 200, let content = lyric.content, let text = KugouKRC.decode(base64: content),
+                  let doc = KugouKRC.document(from: text),
+                  case let .synced(lines, _) = doc,
+                  lines.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+            return doc
+        } catch {
+            self.log.debug("lyrics.kugou.krcUnavailable", ["error": String(reflecting: error)])
+            return nil
+        }
     }
 
     private func request(_ path: String, items: [URLQueryItem]) async throws -> Data {

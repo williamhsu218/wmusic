@@ -27,7 +27,8 @@ public struct LyricLine: Sendable, Equatable {
 /// - Standard `[mm:ss.xx]` (centiseconds) and `[mm:ss.xxx]` (milliseconds) timestamps.
 /// - Multi-timestamp lines: `[00:10.00][00:20.00]Same line sung thrice`.
 /// - Metadata tags: `[ti:]`, `[ar:]`, `[al:]`, `[by:]`, `[offset:±N]`.
-/// - Enhanced / word-level `<mm:ss.xx>` within a line (stored but not used by v1 UI).
+/// - Enhanced / word-level `<mm:ss.xx>` within a line, shown as karaoke highlighting.
+/// - Bilingual LRC: a second line with the same timestamp becomes the line's translation.
 /// - Malformed lines preserved as unsynced text mixed into the timeline.
 public enum LRCParser {
     // MARK: - Patterns
@@ -122,7 +123,12 @@ public enum LRCParser {
             }
         }
 
-        var sorted = result.sorted { $0.start < $1.start }
+        // Stable by file order, so the second of two lines sharing a
+        // timestamp (a translation) stays second.
+        var sorted = result.enumerated()
+            .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+            .map(\.element)
+        sorted = Self.mergeTranslations(sorted)
 
         // Derive `end` times from the next line's `start` (minus a 50ms gap).
         for idx in sorted.indices {
@@ -134,6 +140,39 @@ public enum LRCParser {
         }
 
         return .synced(lines: sorted, offsetMS: offsetMS)
+    }
+
+    /// Folds bilingual LRC, where a translation repeats the timestamp of the
+    /// line it translates, into one line with `translation` set. Only a pair
+    /// of non-empty lines merges; a lone line or a third line at the same
+    /// time stays its own line.
+    static func mergeTranslations(_ lines: [LyricsDocument.LyricsLine]) -> [LyricsDocument.LyricsLine] {
+        var merged: [LyricsDocument.LyricsLine] = []
+        merged.reserveCapacity(lines.count)
+        var index = 0
+        while index < lines.count {
+            var line = lines[index]
+            if index + 1 < lines.count {
+                let next = lines[index + 1]
+                let isPair = !line.malformed && !next.malformed
+                    && abs(next.start - line.start) < 0.0005
+                    && line.translation == nil
+                    && !Self.isBlank(line.text) && !Self.isBlank(next.text)
+                if isPair {
+                    line.translation = next.text
+                    merged.append(line)
+                    index += 2
+                    continue
+                }
+            }
+            merged.append(line)
+            index += 1
+        }
+        return merged
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Parses `raw` lyrics string into ``LyricLine`` values (legacy API).

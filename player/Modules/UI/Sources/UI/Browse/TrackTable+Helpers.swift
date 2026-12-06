@@ -121,11 +121,11 @@ extension TrackTable {
         ("discNumber", { KeyPathComparator(\TrackRow.discNumber, order: $0) }),
         ("discTotal", { KeyPathComparator(\TrackRow.discTotal, order: $0) }),
         ("databaseID", { KeyPathComparator(\TrackRow.databaseID, order: $0) }),
-        ("title", { KeyPathComparator(\TrackRow.title, comparator: .localizedStandard, order: $0) }),
-        ("artistName", { KeyPathComparator(\TrackRow.artistName, comparator: .localizedStandard, order: $0) }),
-        ("albumName", { KeyPathComparator(\TrackRow.albumName, comparator: .localizedStandard, order: $0) }),
+        ("title", { KeyPathComparator(\TrackRow.title, comparator: .pinyin, order: $0) }),
+        ("artistName", { KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: $0) }),
+        ("albumName", { KeyPathComparator(\TrackRow.albumName, comparator: .pinyin, order: $0) }),
         ("yearText", { KeyPathComparator(\TrackRow.yearText, comparator: .localizedStandard, order: $0) }),
-        ("genre", { KeyPathComparator(\TrackRow.genre, comparator: .localizedStandard, order: $0) }),
+        ("genre", { KeyPathComparator(\TrackRow.genre, comparator: .pinyin, order: $0) }),
         ("duration", { KeyPathComparator(\TrackRow.duration, order: $0) }),
         ("playCount", { KeyPathComparator(\TrackRow.playCount, order: $0) }),
         ("rating", { KeyPathComparator(\TrackRow.rating, order: $0) }),
@@ -135,7 +135,7 @@ extension TrackTable {
         ("sampleRate", { KeyPathComparator(\TrackRow.sampleRate, order: $0) }),
         ("shuffleSortKey", { KeyPathComparator(\TrackRow.shuffleSortKey, order: $0) }),
         ("lovedSortKey", { KeyPathComparator(\TrackRow.lovedSortKey, order: $0) }),
-        ("composer", { KeyPathComparator(\TrackRow.composer, comparator: .localizedStandard, order: $0) }),
+        ("composer", { KeyPathComparator(\TrackRow.composer, comparator: .pinyin, order: $0) }),
         ("bpm", { KeyPathComparator(\TrackRow.bpm, order: $0) }),
         ("key", { KeyPathComparator(\TrackRow.key, comparator: .localizedStandard, order: $0) }),
         ("bitDepth", { KeyPathComparator(\TrackRow.bitDepth, order: $0) }),
@@ -202,19 +202,19 @@ extension TrackTable {
             return KeyPathComparator(\TrackRow.databaseID, order: order)
 
         case "title":
-            return KeyPathComparator(\TrackRow.title, comparator: .localizedStandard, order: order)
+            return KeyPathComparator(\TrackRow.title, comparator: .pinyin, order: order)
 
         case "artistName":
-            return KeyPathComparator(\TrackRow.artistName, comparator: .localizedStandard, order: order)
+            return KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: order)
 
         case "albumName":
-            return KeyPathComparator(\TrackRow.albumName, comparator: .localizedStandard, order: order)
+            return KeyPathComparator(\TrackRow.albumName, comparator: .pinyin, order: order)
 
         case "yearText":
             return KeyPathComparator(\TrackRow.yearText, comparator: .localizedStandard, order: order)
 
         case "genre":
-            return KeyPathComparator(\TrackRow.genre, comparator: .localizedStandard, order: order)
+            return KeyPathComparator(\TrackRow.genre, comparator: .pinyin, order: order)
 
         case "duration":
             return KeyPathComparator(\TrackRow.duration, order: order)
@@ -244,7 +244,7 @@ extension TrackTable {
             return KeyPathComparator(\TrackRow.lovedSortKey, order: order)
 
         case "composer":
-            return KeyPathComparator(\TrackRow.composer, comparator: .localizedStandard, order: order)
+            return KeyPathComparator(\TrackRow.composer, comparator: .pinyin, order: order)
 
         case "bpm":
             return KeyPathComparator(\TrackRow.bpm, order: order)

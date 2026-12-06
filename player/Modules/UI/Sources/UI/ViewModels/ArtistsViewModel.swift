@@ -195,12 +195,12 @@ public final class ArtistsViewModel: ObservableObject {
     }
 
     /// Sorts `items` by the current ``sortOrder``. The count-based orders fall
-    /// back to artist name as a secondary key. Uses `localizedStandardCompare`
-    /// so numbers and diacritics order naturally.
+    /// back to artist name as a secondary key. Uses `pinyinCompare`
+    /// so numbers, diacritics and Chinese names order naturally.
     private func sortedArtists(_ items: [Artist]) -> [Artist] {
         switch self.sortOrder {
         case .artistName:
-            items.sorted { Self.nameKey($0).localizedStandardCompare(Self.nameKey($1)) == .orderedAscending }
+            items.sorted { Self.nameKey($0).pinyinCompare(Self.nameKey($1)) == .orderedAscending }
 
         case .albumCount:
             items.sorted { lhs, rhs in
@@ -209,7 +209,7 @@ public final class ArtistsViewModel: ObservableObject {
                 if lcount != rcount {
                     return lcount > rcount
                 }
-                return Self.nameKey(lhs).localizedStandardCompare(Self.nameKey(rhs)) == .orderedAscending
+                return Self.nameKey(lhs).pinyinCompare(Self.nameKey(rhs)) == .orderedAscending
             }
 
         case .songCount:
@@ -219,7 +219,7 @@ public final class ArtistsViewModel: ObservableObject {
                 if lcount != rcount {
                     return lcount > rcount
                 }
-                return Self.nameKey(lhs).localizedStandardCompare(Self.nameKey(rhs)) == .orderedAscending
+                return Self.nameKey(lhs).pinyinCompare(Self.nameKey(rhs)) == .orderedAscending
             }
         }
     }

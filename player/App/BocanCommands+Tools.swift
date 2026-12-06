@@ -18,6 +18,12 @@ extension BocanCommands {
             }
             .help("Find and review tracks that appear more than once in your library")
 
+            Button("Repair Garbled Chinese Tags") {
+                Task { await self.vm.repairGarbledTags() }
+            }
+            .disabled(self.libraryScanActive)
+            .help("Re-read songs whose Chinese titles, artists or albums show as accented Latin letters, so they display correctly")
+
             Divider()
 
             Button("Compute Missing ReplayGain") {

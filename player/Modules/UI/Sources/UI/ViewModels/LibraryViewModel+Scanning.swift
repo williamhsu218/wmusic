@@ -418,6 +418,10 @@ public extension LibraryViewModel {
                 guard let self else { return }
                 let endReload = Telemetry.timer("library.postScanReload")
                 defer { endReload() }
+                // A scan can move a remounted NAS folder to its new mount
+                // path; queued songs that read as missing at launch may be
+                // back. Cheap when nothing in the queue is greyed out.
+                await self.queuePlayer?.recheckUnavailableItems()
                 // Only reload the cached data models when the scan actually
                 // changed something. The routine quick rescan fired on every
                 // launch (RootView startup task) finds nothing new on a stable

@@ -17,6 +17,8 @@ struct BocanCommands: Commands {
     /// Mirrors `LyricsViewModel.paneVisible` (`@AppStorage("lyrics.paneVisible")`).
     @AppStorage("lyrics.paneVisible") private var lyricsPaneVisible = false
     @AppStorage("ui.inspector.selection") private var inspectorSelection = "lyrics"
+    /// Shows the floating desktop lyrics (`DesktopLyricsController` in UI).
+    @AppStorage("lyrics.desktopVisible") private var desktopLyricsVisible = false
     /// Mirrors `LyricsViewModel.lrclibEnabled` (`@AppStorage("lyrics.lrclibEnabled")`).
     /// Not `private`: the Track menu lives in an extension file.
     @AppStorage("lyrics.lrclibEnabled") var lyricsLrclibEnabled = false
@@ -30,7 +32,7 @@ struct BocanCommands: Commands {
     /// Mirrors `LibraryViewModel.isScanning`. CommandGroup items on system
     /// menus only re-evaluate `.disabled` when this body rebuilds, so
     /// enablement must come from defaults, not the plain-`let` VM.
-    @AppStorage("library.scanActive") private var libraryScanActive = false
+    @AppStorage("library.scanActive") var libraryScanActive = false
     /// Mirrors "the active destination is a collection listing"
     /// (`LibraryViewModel.selectedDestination` didSet), same rebuild rule.
     @AppStorage("library.collectionListingActive") private var collectionListingActive = false
@@ -162,6 +164,10 @@ struct BocanCommands: Commands {
                 self.lyricsPaneVisible = !alreadyShowingLyrics
             }
             .keyboardShortcut("l", modifiers: [.command, .option])
+
+            Button(self.desktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics") {
+                self.desktopLyricsVisible.toggle()
+            }
 
             Button(self.visualizerPaneVisible ? "Hide Visualizer" : "Show Visualizer") {
                 if !self.visualizerPaneVisible {

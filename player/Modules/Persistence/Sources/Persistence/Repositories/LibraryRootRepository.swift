@@ -6,7 +6,7 @@ import Observability
 public struct LibraryRootRepository: Sendable {
     // MARK: - Properties
 
-    private let database: Database
+    let database: Database
     private let log = AppLogger.make(.persistence)
 
     // MARK: - Init

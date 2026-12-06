@@ -14,6 +14,8 @@ public struct LyricsSettingsView: View {
     @AppStorage("lyrics.neteaseEnabled") private var neteaseEnabled = false
     @AppStorage("lyrics.kugouEnabled") private var kugouEnabled = false
     @AppStorage("lyrics.embedOnSave") private var embedOnSave = false
+    @AppStorage("lyrics.showTranslation") private var showTranslation = true
+    @AppStorage("lyrics.desktopVisible") private var desktopVisible = false
 
     public init() {}
 
@@ -33,6 +35,16 @@ public struct LyricsSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .help(L10n.string("The size lyrics start at. You can still change the size while a track plays."))
+
+                Toggle(L10n.string("Show translations under lyrics"), isOn: self.$showTranslation)
+                    .accessibilityIdentifier("settings.lyrics.showTranslation")
+                    .help(L10n.string(
+                        "Shows a translation under each line when the lyrics include one, such as bilingual lyrics from NetEase or Kugou."
+                    ))
+
+                Toggle(L10n.string("Show desktop lyrics"), isOn: self.$desktopVisible)
+                    .accessibilityIdentifier("settings.lyrics.desktop")
+                    .help(L10n.string("Floats the line being sung above other windows and on every desktop. Drag it to move it."))
             }
 
             Section(L10n.string("Source priority")) {

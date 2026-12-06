@@ -496,6 +496,73 @@ struct LibraryScannerTests {
         #expect(try await PendingMaintenanceRepository(database: db).hasRequest(task: PendingMaintenance.Task.fullRescan))
     }
 
+    @Test("the same share remounted at a new path moves the source and keeps its songs")
+    func remountedShareRelocates() async throws {
+        let db = try await makeDB()
+        // The bookmark resolves to the fixture; inject that it is a NAS and
+        // that the share it is mounted from is the one saved with it.
+        let scanner = LibraryScanner(
+            database: db,
+            networkRootClassifier: { _ in true },
+            sameShareMatcher: { _, _ in true }
+        )
+        let root = try sampleLibraryURL
+        let bookmark = try LibraryLocation.bookmark(for: root)
+        let oldMount = root.path + "-original-mount"
+        let registered = try await LibraryRootRepository(database: db).upsert(LibraryRoot(
+            path: oldMount, bookmark: bookmark, addedAt: 1
+        ))
+        let id = try #require(registered.id)
+        let trackRepo = TrackRepository(database: db)
+        let relative = "Artist A/Album One/02 - Second Track.mp3"
+        let savedID = try await trackRepo.upsert(Track(
+            fileURL: URL(fileURLWithPath: oldMount).appendingPathComponent(relative).absoluteString,
+            title: "Saved NAS song", playCount: 7, rating: 70, loved: true, addedAt: 1, updatedAt: 1
+        ))
+
+        var sourceMoved = false
+        for await event in await scanner.scan(mode: .full) {
+            if case let .error(_, error as LibraryError) = event, case .sourceMoved = error {
+                sourceMoved = true
+            }
+        }
+
+        #expect(!sourceMoved)
+        let relocated = try await LibraryRootRepository(database: db).fetch(id: id)
+        #expect(relocated.path != oldMount)
+        #expect(!relocated.isInaccessible)
+        let saved = try await trackRepo.fetch(id: savedID)
+        #expect(saved.fileURL.hasSuffix("/Artist%20A/Album%20One/02%20-%20Second%20Track.mp3"))
+        #expect(!saved.fileURL.contains("-original-mount"))
+        #expect(saved.playCount == 7, "history stays with the same row")
+        #expect(saved.loved)
+        #expect(!saved.disabled)
+        let sameFile = try await trackRepo.fetchAll().filter { $0.fileURL == saved.fileURL }
+        #expect(sameFile.count == 1, "the scan found the moved row instead of importing a duplicate")
+    }
+
+    @Test("a different share at the moved path still fails closed")
+    func differentShareStillFailsClosed() async throws {
+        let db = try await makeDB()
+        let scanner = LibraryScanner(
+            database: db,
+            networkRootClassifier: { _ in true },
+            sameShareMatcher: { _, _ in false }
+        )
+        let root = try sampleLibraryURL
+        let registered = try await LibraryRootRepository(database: db).upsert(LibraryRoot(
+            path: root.path + "-original-mount", bookmark: LibraryLocation.bookmark(for: root), addedAt: 1
+        ))
+        var sourceMoved = false
+        for await event in await scanner.scan(mode: .full) {
+            if case let .error(_, error as LibraryError) = event, case .sourceMoved = error {
+                sourceMoved = true
+            }
+        }
+        #expect(sourceMoved)
+        #expect(try await LibraryRootRepository(database: db).fetch(id: #require(registered.id)).path == registered.path)
+    }
+
     // MARK: - scanSingleFile
 
     @Test("scanSingleFile inserts a single audio file into the database")

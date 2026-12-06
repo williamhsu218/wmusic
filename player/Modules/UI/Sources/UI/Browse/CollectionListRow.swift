@@ -53,10 +53,10 @@ struct CollectionListRow: View {
 enum CollectionSort {
     /// Sorts `names` by song count (most first, name as the tiebreak) when
     /// `byName` is false, or alphabetically when `byName` is true.
-    /// `localizedStandardCompare` orders numbers and diacritics naturally.
+    /// `pinyinCompare` orders numbers, diacritics and Chinese names naturally.
     static func apply(_ names: [String], byName: Bool, counts: [String: Int]) -> [String] {
         if byName {
-            return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            return names.sorted { $0.pinyinCompare($1) == .orderedAscending }
         }
         return names.sorted { lhs, rhs in
             let lcount = counts[lhs] ?? 0
@@ -64,7 +64,7 @@ enum CollectionSort {
             if lcount != rcount {
                 return lcount > rcount
             }
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+            return lhs.pinyinCompare(rhs) == .orderedAscending
         }
     }
 }

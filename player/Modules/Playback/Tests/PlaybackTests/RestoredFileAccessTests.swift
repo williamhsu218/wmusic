@@ -61,4 +61,42 @@ struct RestoredFileAccessTests {
     func rootMatching(root: String, file: String, expected: Bool) {
         #expect(QueuePlayer.rootPath(root, contains: file) == expected)
     }
+
+    @Test("a restored song opens at the path a rescan moved its NAS folder to")
+    func currentFileURLFollowsRelocation() async throws {
+        let db = try await Database(location: .inMemory)
+        let repo = TrackRepository(database: db)
+        let roots = LibraryRootRepository(database: db)
+        let rootID = try #require(try await roots.upsert(LibraryRoot(
+            path: "/Volumes/Music", bookmark: Data([1]), addedAt: 1
+        )).id)
+        let id = try await repo.insert(Track(
+            fileURL: "file:///Volumes/Music/song.wav", fileSize: 100, fileMtime: 1,
+            fileFormat: "wav", duration: 30, addedAt: 1, updatedAt: 1
+        ))
+        let item = QueueItem.make(from: try await repo.fetch(id: id))
+        await QueuePersistence(database: db).saveImmediately(
+            items: [item], currentIndex: 0, repeatMode: .off, shuffleState: .off
+        )
+        let player = QueuePlayer(engine: AudioEngine(), database: db)
+        await player.waitUntilActivated()
+        let restored = try #require(await player.queue.currentItem)
+
+        try await roots.relocate(rootID: rootID, to: "/Volumes/Music-1", bookmark: Data([2]))
+
+        #expect(restored.fileURL == "file:///Volumes/Music/song.wav", "the queue's copy is stale")
+        #expect(await player.currentFileURL(for: restored) == "file:///Volumes/Music-1/song.wav")
+    }
+
+    @Test("a song whose row is gone keeps the queue's path")
+    func currentFileURLWithoutRow() async throws {
+        let db = try await Database(location: .inMemory)
+        let item = QueueItem.make(from: Track(
+            id: 901, fileURL: "file:///Volumes/QA/Music/gone.wav", fileSize: 100, fileMtime: 1,
+            fileFormat: "wav", duration: 30, addedAt: 1, updatedAt: 1
+        ))
+        let player = QueuePlayer(engine: AudioEngine(), database: db)
+        await player.waitUntilActivated()
+        #expect(await player.currentFileURL(for: item) == "file:///Volumes/QA/Music/gone.wav")
+    }
 }

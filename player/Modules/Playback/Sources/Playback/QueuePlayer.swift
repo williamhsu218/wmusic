@@ -794,11 +794,12 @@ public actor QueuePlayer: Transport {
                     ["trackID": item.trackID, "error": String(reflecting: error)]
                 )
                 // Per-file bookmark stale/invalid — fall back to root scope.
-                guard let rawURL = URL(string: item.fileURL) else {
-                    self.log.error("queueplayer.url.bad_file_url", ["trackID": item.trackID, "url": item.fileURL])
+                let fileURL = await self.currentFileURL(for: item)
+                guard let rawURL = URL(string: fileURL) else {
+                    self.log.error("queueplayer.url.bad_file_url", ["trackID": item.trackID, "url": fileURL])
                     throw PlaybackError.bookmarkResolutionFailed(trackID: item.trackID, underlying: error)
                 }
-                if let scope = try await self.acquireRootScope(for: item.fileURL) {
+                if let scope = try await self.acquireRootScope(for: fileURL) {
                     rootScope = scope
                 } else {
                     // No root scope found — attempt raw URL anyway, matching the
@@ -810,14 +811,15 @@ public actor QueuePlayer: Transport {
         } else {
             // No per-file bookmark — use root scope directly to stay within sandbox.
             self.log.debug("queueplayer.url.no_per_file_bookmark", ["trackID": item.trackID])
-            guard let rawURL = URL(string: item.fileURL) else {
-                self.log.error("queueplayer.url.bad_file_url", ["trackID": item.trackID, "url": item.fileURL])
+            let fileURL = await self.currentFileURL(for: item)
+            guard let rawURL = URL(string: fileURL) else {
+                self.log.error("queueplayer.url.bad_file_url", ["trackID": item.trackID, "url": fileURL])
                 throw PlaybackError.bookmarkResolutionFailed(
                     trackID: item.trackID,
                     underlying: URLError(.badURL)
                 )
             }
-            if let scope = try await self.acquireRootScope(for: item.fileURL) {
+            if let scope = try await self.acquireRootScope(for: fileURL) {
                 rootScope = scope
             } else {
                 // No root scope found — attempt raw URL anyway (works outside sandbox).
@@ -1325,23 +1327,25 @@ public actor QueuePlayer: Transport {
                 resolvedFromPerFileBookmark = true
             } catch {
                 // Per-file bookmark stale/invalid — fall back to root scope.
-                guard let rawURL = URL(string: item.fileURL) else {
+                let fileURL = await self.currentFileURL(for: item)
+                guard let rawURL = URL(string: fileURL) else {
                     throw PlaybackError.bookmarkResolutionFailed(trackID: item.trackID, underlying: error)
                 }
-                if let scope = try await self.acquireRootScope(for: item.fileURL) {
+                if let scope = try await self.acquireRootScope(for: fileURL) {
                     rootScope = scope
                 }
                 // No root scope — attempt raw URL anyway (mirrors loadAndPlay behaviour).
                 url = rawURL
             }
         } else {
-            guard let rawURL = URL(string: item.fileURL) else {
+            let fileURL = await self.currentFileURL(for: item)
+            guard let rawURL = URL(string: fileURL) else {
                 throw PlaybackError.bookmarkResolutionFailed(
                     trackID: item.trackID,
                     underlying: URLError(.badURL)
                 )
             }
-            if let scope = try await self.acquireRootScope(for: item.fileURL) {
+            if let scope = try await self.acquireRootScope(for: fileURL) {
                 rootScope = scope
             }
             url = rawURL
@@ -1638,6 +1642,19 @@ public actor QueuePlayer: Transport {
         }
         let scopedRoots = roots
         let log = self.log
+        // Check each local song at the path the library holds now, which a
+        // rescan may have moved from a remounted NAS's old mount point.
+        var currentURLs: [Int64: String] = [:]
+        let localIDs = items.compactMap { item -> Int64? in
+            if case .localBookmark = item.playableSource { return item.trackID }
+            return nil
+        }
+        do {
+            currentURLs = try await self.trackRepo.fileURLs(ids: localIDs)
+        } catch {
+            log.warning("queueplayer.availability.urlLookupFailed", ["error": String(reflecting: error)])
+        }
+        let savedURLs = currentURLs
         let missing = await Task.detached(priority: .utility) {
             var handles: [String: RootScopeHandle] = [:]
             defer { handles.removeAll() } // RAII releases scopes
@@ -1648,7 +1665,12 @@ public actor QueuePlayer: Transport {
                 // (internet radio, Subsonic, streamed podcasts) carry http(s)
                 // URLs whose `.path` never exists locally; checking them marked
                 // every restored station "(missing)" and disabled its row.
-                guard let url = URL(string: item.fileURL),
+                let fileURL: String = if case .localBookmark = item.playableSource {
+                    savedURLs[item.trackID] ?? item.fileURL
+                } else {
+                    item.fileURL
+                }
+                guard let url = URL(string: fileURL),
                       url.scheme == nil || url.isFileURL else { continue }
                 let path = url.path
                 guard !path.isEmpty else {
@@ -1728,6 +1750,33 @@ public actor QueuePlayer: Transport {
             self.log.warning("queueplayer.bookmark.trackLookupFailed", ["trackID": item.trackID])
         }
         return savedData.isEmpty ? nil : BookmarkBlob(data: savedData)
+    }
+
+    /// The path the library holds for a local song now. A rescan can move a
+    /// remounted NAS folder ("Music" to "Music-1") after this item was queued
+    /// or restored, so the queue's own copy may still name the old mount.
+    /// Opening that would read as a missing file, skip the song and disable
+    /// its row. Other sources, and a row that cannot be read, keep the
+    /// queue's URL.
+    func currentFileURL(for item: QueueItem) async -> String {
+        guard case .localBookmark = item.playableSource else { return item.fileURL }
+        do {
+            let track = try await self.trackRepo.fetch(id: item.trackID)
+            return track.fileURL.isEmpty ? item.fileURL : track.fileURL
+        } catch {
+            self.log.debug("queueplayer.fileURL.lookupFailed", ["trackID": item.trackID])
+            return item.fileURL
+        }
+    }
+
+    /// Re-checks queued songs that read as missing against the library's
+    /// current paths. A rescan that moved a remounted NAS folder runs after
+    /// the queue was restored and checked; without this its songs would stay
+    /// greyed out until the queue changed. Does nothing while none is missing.
+    public func recheckUnavailableItems() async {
+        guard !self._unavailableItemIDs.isEmpty else { return }
+        let items = await self.queue.items
+        await self.recomputeUnavailableItems(items: items)
     }
 
     /// Finds the library root that contains `fileURLString`, resolves its

@@ -205,22 +205,22 @@ public final class AlbumsViewModel: ObservableObject {
     }
 
     /// Sorts `items` by the current ``sortOrder``, resolving album-artist names
-    /// from ``artistNames``. Uses `localizedStandardCompare` so numbers and
-    /// diacritics order naturally.
+    /// from ``artistNames``. Uses `pinyinCompare` so numbers,
+    /// diacritics and Chinese titles order naturally.
     private func sortedAlbums(_ items: [Album]) -> [Album] {
         switch self.sortOrder {
         case .albumName:
-            items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            items.sorted { $0.title.pinyinCompare($1.title) == .orderedAscending }
 
         case .albumArtist:
             items.sorted { lhs, rhs in
                 let lname = lhs.albumArtistID.flatMap { self.artistNames[$0] } ?? ""
                 let rname = rhs.albumArtistID.flatMap { self.artistNames[$0] } ?? ""
-                let cmp = lname.localizedStandardCompare(rname)
+                let cmp = lname.pinyinCompare(rname)
                 if cmp != .orderedSame {
                     return cmp == .orderedAscending
                 }
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+                return lhs.title.pinyinCompare(rhs.title) == .orderedAscending
             }
 
         case .yearNewest:
@@ -230,7 +230,7 @@ public final class AlbumsViewModel: ObservableObject {
                 if lyear != ryear {
                     return lyear > ryear
                 }
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+                return lhs.title.pinyinCompare(rhs.title) == .orderedAscending
             }
         }
     }

@@ -22,6 +22,9 @@ public final class LyricsViewModel: ObservableObject {
     /// bar, which cannot observe the `@Published` originals (#546).
     public let menuState = LyricsMenuState()
 
+    /// Position between ticks, for word-by-word highlighting.
+    public let clock = LyricsClock()
+
     /// The source that produced ``document``: `"user"`, `"sidecar"`, `"embedded"`, `"lrclib"`, `"netease"`, or `nil`.
     @Published public private(set) var documentSource: String?
     /// Lookup status for the currently displayed track, separate from no lyrics.
@@ -89,13 +92,13 @@ public final class LyricsViewModel: ObservableObject {
     private var positionTask: Task<Void, Never>?
     private var offsetLoadTask: Task<Void, Never>?
     private var offsetCommitTask: Task<Void, Never>?
-    private var currentTrackID: Int64?
+    private(set) var currentTrackID: Int64?
     private var fetchTask: Task<Void, Never>?
     private var fetchGeneration = UUID()
     /// The offset currently stored in the database for `currentTrackID`. The
     /// observed document already has this folded in (LyricsService.parse), so
     /// position maths applies only the unsaved delta.
-    private var persistedOffsetMS = 0
+    private(set) var persistedOffsetMS = 0
     /// Stores the now-playing track ID when the editor is temporarily overridden
     /// to show a non-playing track via `openEditor(for:)`.
     private var nowPlayingTrackID: Int64?
@@ -200,6 +203,7 @@ public final class LyricsViewModel: ObservableObject {
     /// root view, the tracks view) re-renders on each emission, so this must
     /// publish only when the index actually moves (#450).
     public func positionDidChange(_ position: TimeInterval) {
+        self.clock.update(position: position)
         guard case let .synced(lines, offsetMS) = document, !lines.isEmpty else {
             if self.currentLineIndex != nil {
                 self.currentLineIndex = nil

@@ -5,7 +5,7 @@ import Observability
 public struct ArtistRepository: Sendable {
     // MARK: - Properties
 
-    private let database: Database
+    let database: Database
     private let log = AppLogger.make(.persistence)
 
     // MARK: - Init
@@ -263,12 +263,15 @@ public struct ArtistRepository: Sendable {
 
     /// Full-text search across artist name field.
     ///
-    /// Returns artists ranked by FTS5 relevance. Returns an empty array for blank queries.
+    /// Returns artists ranked by FTS5 relevance, then Chinese substring or
+    /// pinyin matches. Returns an empty array for blank queries.
     public func search(query: String) async throws -> [Artist] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         return try await self.database.read { db in
-            try SQL.artistsFTSQuery(trimmed).fetchAll(db)
+            let ranked = try SQL.artistsFTSQuery(trimmed).fetchAll(db)
+            let seen = Set(ranked.compactMap(\.id))
+            return try ranked + ChineseSearch.extraArtists(trimmed, excluding: seen, db: db)
         }
     }
 }

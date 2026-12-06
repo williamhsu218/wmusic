@@ -30,19 +30,31 @@ struct LyricsPlaybackDriver: ViewModifier {
                  songID: self.nowPlaying.nowPlayingSubsonicSongID)
     }
 
+    static func remoteTrack(for serverID: UUID?, songID: String?, nowPlaying: NowPlayingViewModel) -> RemoteLyricsTrack? {
+        guard let serverID, let songID else { return nil }
+        return RemoteLyricsTrack(serverID: serverID, songID: songID,
+                                 artist: nowPlaying.artist, title: nowPlaying.title,
+                                 album: nowPlaying.album, duration: nowPlaying.duration)
+    }
+
     func body(content: Content) -> some View {
         content
             .onChange(of: self.identity, initial: true) { _, identity in
-                let remote: RemoteLyricsTrack?
-                if let serverID = identity.serverID, let songID = identity.songID {
-                    remote = RemoteLyricsTrack(serverID: serverID, songID: songID,
-                                               artist: self.nowPlaying.artist, title: self.nowPlaying.title,
-                                               album: self.nowPlaying.album, duration: self.nowPlaying.duration)
-                } else { remote = nil }
-                self.lyricsVM.trackDidChange(trackID: identity.localID, remoteTrack: remote)
+                // "If needed": the desktop lyrics may have loaded this track
+                // already, while the main window was closed.
+                self.lyricsVM.trackDidChangeIfNeeded(
+                    trackID: identity.localID,
+                    remoteTrack: Self.remoteTrack(for: identity.serverID, songID: identity.songID, nowPlaying: self.nowPlaying)
+                )
             }
             .onChange(of: self.nowPlaying.position, initial: true) { _, position in
                 self.lyricsVM.positionDidChange(position)
+            }
+            .onChange(of: self.nowPlaying.isPlaying, initial: true) { _, playing in
+                self.lyricsVM.clock.isPlaying = playing
+            }
+            .onAppear {
+                DesktopLyricsController.shared.attach(lyricsVM: self.lyricsVM, nowPlaying: self.nowPlaying)
             }
             .onChange(of: self.lyricsVM.document) { _, _ in
                 // Lyrics can finish loading while paused; no position tick is

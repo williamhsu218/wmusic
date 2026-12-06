@@ -524,3 +524,48 @@ struct LRCParserPropertyTests {
         }
     }
 }
+
+@Suite("LRCParser — translations and word timing")
+struct LRCParserBilingualTests {
+    @Test("A second line with the same timestamp becomes the translation")
+    func bilingual() {
+        let raw = "[00:01.00]Hello\n[00:01.00]你好\n[00:03.00]World\n[00:05.00]Again\n[00:05.00]再来"
+        guard case let .synced(lines, _) = LRCParser.parseDocument(raw) else {
+            Issue.record("expected synced")
+            return
+        }
+        #expect(lines.map(\.text) == ["Hello", "World", "Again"])
+        #expect(lines.map(\.translation) == ["你好", nil, "再来"])
+    }
+
+    @Test("Blank lines and a third line at the same time do not merge")
+    func noFalseMerge() {
+        let raw = "[00:01.00]\n[00:01.00]Sung\n[00:02.00]A\n[00:02.00]B\n[00:02.00]C"
+        guard case let .synced(lines, _) = LRCParser.parseDocument(raw) else {
+            Issue.record("expected synced")
+            return
+        }
+        #expect(lines.map(\.text) == ["", "Sung", "A", "C"])
+        #expect(lines[2].translation == "B")
+        #expect(lines[3].translation == nil)
+    }
+
+    @Test("Saving keeps word timings and translations")
+    func roundTrip() {
+        let words = [LyricsDocument.WordTime(start: 1, word: "Hel"), LyricsDocument.WordTime(start: 1.5, word: "lo")]
+        let doc = LyricsDocument.synced(lines: [
+            .init(start: 1, text: "Hello", words: words, translation: "你好"),
+            .init(start: 3, text: "World"),
+        ], offsetMS: 0)
+        let lrc = doc.toLRC()
+        #expect(lrc == "[00:01.00]<00:01.00>Hel<00:01.50>lo\n[00:01.00]你好\n[00:03.00]World")
+        guard case let .synced(lines, _) = LRCParser.parseDocument(lrc) else {
+            Issue.record("expected synced")
+            return
+        }
+        #expect(lines[0].text == "Hello")
+        #expect(lines[0].words?.map(\.start) == [1, 1.5])
+        #expect(lines[0].translation == "你好")
+        #expect(lines[1].translation == nil)
+    }
+}

@@ -17,17 +17,20 @@ import Persistence
 public actor LibraryScanner {
     // MARK: - Properties
 
-    private let database: Database
-    private let rootRepo: LibraryRootRepository
+    let database: Database
+    let rootRepo: LibraryRootRepository
     private let maintenanceRepo: PendingMaintenanceRepository
     private let coordinator: ScanCoordinator
     private let networkRootClassifier: @Sendable (Data) -> Bool
+    /// Whether a saved root bookmark and the URL it resolves to now are the
+    /// same network share, so a changed mount path is a remount, not a move.
+    private let sameShareMatcher: @Sendable (Data, URL) -> Bool
     private var fsWatcher: FSWatcher?
-    private var isScanning = false
+    private(set) var isScanning = false
     private var isRemovingRoot = false
     private var activeFileImports = 0
     private var scanWaiters: [CheckedContinuation<Void, Never>] = []
-    private let log = AppLogger.make(.library)
+    let log = AppLogger.make(.library)
 
     /// Called on the caller's context after FSEvents imports one or more files.
     /// The ViewModel sets this to reload the tracks/albums/artists views.
@@ -46,16 +49,22 @@ public actor LibraryScanner {
         self.coordinator = ScanCoordinator(database: database)
         self.maintenanceRepo = PendingMaintenanceRepository(database: database)
         self.networkRootClassifier = Self.isNetworkRoot
+        self.sameShareMatcher = Self.isSameNetworkShare
     }
 
     /// Internal injection supports deterministic offline NAS tests without a
     /// real mounted network volume. Public callers use cached bookmark values.
-    init(database: Database, networkRootClassifier: @escaping @Sendable (Data) -> Bool) {
+    init(
+        database: Database,
+        networkRootClassifier: @escaping @Sendable (Data) -> Bool,
+        sameShareMatcher: @escaping @Sendable (Data, URL) -> Bool = LibraryScanner.isSameNetworkShare
+    ) {
         self.database = database
         self.rootRepo = LibraryRootRepository(database: database)
         self.coordinator = ScanCoordinator(database: database)
         self.maintenanceRepo = PendingMaintenanceRepository(database: database)
         self.networkRootClassifier = networkRootClassifier
+        self.sameShareMatcher = sameShareMatcher
     }
 
     // MARK: - Root management
@@ -205,11 +214,17 @@ public actor LibraryScanner {
                         // A remounted NAS can gain a suffix such as "Music-1".
                         // Importing it as a new path would duplicate the old
                         // source and detach its queue/history associations.
+                        // The same share at a new mount point is moved over,
+                        // songs and all; anything else still fails closed.
                         if self.networkRootClassifier(root.bookmark),
                            LibrarySourcePath.canonical(url.path).precomposedStringWithCanonicalMapping !=
                            LibrarySourcePath.canonical(root.path).precomposedStringWithCanonicalMapping {
-                            url.stopAccessingSecurityScopedResource()
-                            throw LibraryError.sourceMoved(expected: URL(fileURLWithPath: root.path), resolved: url)
+                            guard self.sameShareMatcher(root.bookmark, url),
+                                  await self.relocateRoot(root, id: rootID, to: url) else {
+                                url.stopAccessingSecurityScopedResource()
+                                throw LibraryError.sourceMoved(expected: URL(fileURLWithPath: root.path), resolved: url)
+                            }
+                            isStale = false // relocateRoot saved a fresh bookmark
                         }
                         if isStale {
                             self.log.warning("security_scope.stale", ["url": url.path])

@@ -131,21 +131,41 @@ struct ExpandedLyricsView: View {
             self.followsPlayback = true
             self.onSeek(self.vm.playbackPosition(for: line))
         } label: {
-            Text(isBlank ? "•••" : line.text)
-                .font(.system(size: fontSize, weight: .bold))
-                .foregroundStyle(Color.textPrimary.opacity(isCurrent ? 1 : (self.contrast == .increased ? 0.7 : 0.38)))
-                .lineSpacing(7)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .animation(self.reduceMotion ? nil : .easeInOut(duration: 0.3), value: isCurrent)
+            Group {
+                if isBlank {
+                    Text(verbatim: "•••")
+                        .font(.system(size: fontSize, weight: .bold))
+                        .foregroundStyle(isCurrent ? Color.textPrimary : self.inactiveColor)
+                } else {
+                    LyricsLineText(
+                        line: line,
+                        isCurrent: isCurrent,
+                        font: .system(size: fontSize, weight: .bold),
+                        translationFont: .system(size: fontSize * 0.55, weight: .semibold),
+                        activeColor: Color.textPrimary,
+                        inactiveColor: self.inactiveColor,
+                        alignment: .leading,
+                        lyricTime: self.vm.lyricTime(at:)
+                    )
+                }
+            }
+            .lineSpacing(7)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .animation(self.reduceMotion ? nil : .easeInOut(duration: 0.3), value: isCurrent)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isBlank ? L10n.string("Instrumental") : line.text)
+        .accessibilityLabel(isBlank ? L10n.string("Instrumental") : line.spokenText)
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
         .accessibilityHint(L10n.string("Seek to this line"))
         .help(L10n.string("Jumps playback to this line."))
+    }
+
+    /// Dimmed text for lines not being sung, and for the words of the
+    /// current line still to come.
+    private var inactiveColor: Color {
+        Color.textPrimary.opacity(self.contrast == .increased ? 0.7 : 0.38)
     }
 
     private func scrollToCurrentLine(animated: Bool) {

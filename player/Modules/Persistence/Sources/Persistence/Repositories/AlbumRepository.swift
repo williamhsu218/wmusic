@@ -271,7 +271,8 @@ public struct AlbumRepository: Sendable {
     /// A query that is a four-digit year ("1984") or a date beginning with
     /// one ("2004-06") additionally matches albums released then: by the
     /// album's year, or by any non-disabled track's raw date tag for
-    /// date-shaped queries (#378).
+    /// date-shaped queries (#378). Chinese substring and pinyin matches on
+    /// the title or album artist come last (`ChineseSearch`).
     public func search(query: String) async throws -> [Album] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
@@ -305,7 +306,7 @@ public struct AlbumRepository: Sendable {
                     }
                 }
             }
-            return results
+            return try results + ChineseSearch.extraAlbums(trimmed, excluding: seenIDs, db: db)
         }
     }
 

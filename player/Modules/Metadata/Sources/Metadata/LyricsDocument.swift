@@ -33,18 +33,25 @@ public enum LyricsDocument: Sendable, Hashable {
         /// `true` when the source line was malformed — preserved verbatim as unsynced text.
         public let malformed: Bool
 
+        /// A translation shown under the line, or `nil`. In LRC text it is a
+        /// second line with the same timestamp, the bilingual layout NetEase
+        /// and most Chinese players write.
+        public var translation: String?
+
         public init(
             start: TimeInterval,
             end: TimeInterval? = nil,
             text: String,
             words: [WordTime]? = nil,
-            malformed: Bool = false
+            malformed: Bool = false,
+            translation: String? = nil
         ) {
             self.start = start
             self.end = end
             self.text = text
             self.words = words
             self.malformed = malformed
+            self.translation = translation
         }
     }
 
@@ -125,7 +132,9 @@ public extension LyricsDocument {
     ///
     /// Unsynced documents are returned as-is.  Synced documents produce
     /// `[mm:ss.xx]text` lines, sorted by timestamp, with an `[offset:N]` header
-    /// when `offsetMS != 0`.
+    /// when `offsetMS != 0`. Word timings are kept as enhanced `<mm:ss.xx>`
+    /// markers, and a translation as a second line with the same timestamp,
+    /// so a saved document parses back the same.
     func toLRC() -> String {
         switch self {
         case let .unsynced(text):
@@ -137,7 +146,15 @@ public extension LyricsDocument {
             }
             for line in lines.sorted(by: { $0.start < $1.start }) {
                 let stamp = Self.formatTimestamp(line.start)
-                parts.append("[\(stamp)]\(line.text)")
+                if let words = line.words, !words.isEmpty {
+                    let timed = words.map { "<\(Self.formatTimestamp($0.start))>\($0.word)" }.joined()
+                    parts.append("[\(stamp)]\(timed)")
+                } else {
+                    parts.append("[\(stamp)]\(line.text)")
+                }
+                if let translation = line.translation, !translation.isEmpty {
+                    parts.append("[\(stamp)]\(translation)")
+                }
             }
             return parts.joined(separator: "\n")
         }

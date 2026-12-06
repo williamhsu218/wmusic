@@ -176,8 +176,10 @@ struct LyricsNetworkTests {
                 #expect(items.contains(.init(name: "duration", value: "432000")))
                 return (200, #"{"status":200,"candidates":[{"id":"99","accesskey":"fixture","song":"画心","singer":"Cover","duration":432000},{"id":"1","accesskey":"fixture","song":"画心","singer":"张靓颖","duration":432000},{"id":"2","accesskey":"fixture","song":"画心","singer":"张靓颖","duration":432100}]}"#)
             }
-            #expect(items.contains(.init(name: "fmt", value: "lrc")))
             #expect(!items.contains(.init(name: "id", value: "99")))
+            // Word-timed KRC is tried first; an unreadable one falls back to LRC.
+            if items.contains(.init(name: "fmt", value: "krc")) { return (200, #"{"status":200,"content":"not krc"}"#) }
+            #expect(items.contains(.init(name: "fmt", value: "lrc")))
             if items.contains(.init(name: "id", value: "1")) { return (200, #"{"status":200,"content":"not base64"}"#) }
             let content = Data("[00:01.00]Original Kugou fixture".utf8).base64EncodedString()
             return (200, "{\"status\":200,\"content\":\"\(content)\"}")
@@ -185,6 +187,65 @@ struct LyricsNetworkTests {
         let result = try await KugouLyricsClient(session: session).fetch(artist: "张靓颖", title: "画心", album: nil, duration: 432)
         #expect(result?.source == "kugou")
         #expect(result?.document.testSyncedLineCount == 1)
+    }
+
+    /// A synthetic KRC payload (no real lyrics): a credit line and two
+    /// word-timed lines, with a translation block for all three.
+    private static let krcFixture = "a3JjMTjbXDiVfLYHRevGBjbSeCorzvGxWphp4GAumFD23+VnXYHg1k6U9JrqAkBE+vwbCIKV9FmiK+Xi7lYuxyBOFaajmY6A0QIu856ffUZTl6QMehej4wkxE9Hhqv9r7Zu9X4jm6WXovmwqgvovPpvVtr5BXa7v8Xs65+Tyq1pHh/n2sombs7LCjB/9h7K3JiImS5PRVce5JdTwc39uvSr+uRzJ2LhZUEh0hg+wzNPy5NVbsjLgc8765pvQqBVdUd9bBgnVaLSO4Isx/9wkWoLC0vPT7qpVtles9rIWWemrLbqixu05ZgDuFPKjKSstTqhl6cFGiy1Q8/X+8Qd+oEzmpSgNt+Vd/2hcXCsT5OYDBZPCEec+gSZV4DZE6wxxoU0w/TDold7LnT6bPACuQvmUndYiPJrbojLilS1N"
+
+    @Test("Kugou KRC decodes into word timings and a translation per line")
+    func krcDecode() throws {
+        let text = try #require(KugouKRC.decode(base64: Self.krcFixture))
+        guard case let .synced(lines, offsetMS) = try #require(KugouKRC.document(from: text)) else {
+            Issue.record("expected synced lyrics")
+            return
+        }
+        #expect(offsetMS == 0)
+        #expect(lines.map(\.text) == ["Credit line", "晴朗的天", "第二句"])
+        #expect(lines[1].start == 2.0)
+        #expect(lines[1].words?.map(\.word) == ["晴", "朗", "的天"])
+        #expect(lines[1].words?.map(\.start) == [2.0, 2.5, 3.0])
+        #expect(lines[1].translation == "Hello sunny day")
+        #expect(lines[2].translation == "Second line here")
+        #expect(KugouKRC.decode(base64: Data("[00:01.00]plain".utf8).base64EncodedString()) == nil)
+    }
+
+    @Test("Kugou prefers word-timed KRC and keeps it through a save")
+    func kugouKRC() async throws {
+        let session = Self.session { request in
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+            if request.url!.path == "/search" {
+                return (200, #"{"status":200,"candidates":[{"id":"1","accesskey":"fixture","song":"晴朗的天","singer":"Artist","duration":180000}]}"#)
+            }
+            #expect(items.contains(.init(name: "fmt", value: "krc")))
+            return (200, "{\"status\":200,\"content\":\"\(Self.krcFixture)\"}")
+        }
+        let result = try await KugouLyricsClient(session: session).fetch(artist: "Artist", title: "晴朗的天", album: nil, duration: 180)
+        let document = try #require(result?.document)
+        // Saved as LRC text, then read back: words and translation survive.
+        guard case let .synced(lines, _) = LRCParser.parseDocument(document.toLRC()) else {
+            Issue.record("expected synced lyrics")
+            return
+        }
+        #expect(lines.count == 3)
+        #expect(lines[1].words?.count == 3)
+        #expect(lines[1].translation == "Hello sunny day")
+    }
+
+    @Test("NetEase puts its translation under the matching lines")
+    func neteaseTranslation() async throws {
+        let session = Self.session { request in
+            if request.url!.path.contains("search") {
+                return (200, #"{"code":200,"result":{"songs":[{"id":7,"name":"Song","artists":[{"name":"Artist"}],"duration":180000}]}}"#)
+            }
+            return (200, #"{"code":200,"lrc":{"lyric":"[00:00.00] 作词 : Someone\n[00:01.00]First line\n[00:05.00]Second line"},"tlyric":{"lyric":"[00:00.00]\n[00:01.00]第一句\n[00:05.00]第二句"}}"#)
+        }
+        let document = try await NetEaseLyricsClient(session: session).get(artist: "Artist", title: "Song", album: nil, duration: 180)
+        guard case let .synced(lines, _) = try #require(document) else {
+            Issue.record("expected synced lyrics")
+            return
+        }
+        #expect(lines.map(\.translation) == [nil, "第一句", "第二句"])
     }
 
     @Test("Kugou has independent consent and is skipped on cancellation")

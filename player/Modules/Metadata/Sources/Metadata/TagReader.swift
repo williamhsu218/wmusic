@@ -133,7 +133,30 @@ public struct TagReader: Sendable {
         if let codec = raw.mp4Codec, Self.dolbyMP4Codecs.contains(codec) {
             self.applyDolbyLayout(to: &tags, url: url, codec: codec)
         }
+        Self.repairGarbledText(in: &tags)
         return tags
+    }
+
+    /// Restores Chinese text that an old tagger wrote as GBK into Latin-1
+    /// frames ("ÖÜ½ÜÂ×" back to "周杰伦"). Text that is not such mojibake,
+    /// European accents included, is left exactly as read.
+    static func repairGarbledText(in tags: inout TrackTags) {
+        tags.title = TagTextRepair.repairing(tags.title)
+        tags.artist = TagTextRepair.repairing(tags.artist)
+        tags.albumArtist = TagTextRepair.repairing(tags.albumArtist)
+        tags.album = TagTextRepair.repairing(tags.album)
+        tags.genre = TagTextRepair.repairing(tags.genre)
+        tags.composer = TagTextRepair.repairing(tags.composer)
+        tags.comment = TagTextRepair.repairing(tags.comment)
+        tags.sortTitle = TagTextRepair.repairing(tags.sortTitle)
+        tags.sortArtist = TagTextRepair.repairing(tags.sortArtist)
+        tags.sortAlbumArtist = TagTextRepair.repairing(tags.sortAlbumArtist)
+        tags.sortAlbum = TagTextRepair.repairing(tags.sortAlbum)
+        tags.lyrics = TagTextRepair.repairing(tags.lyrics)
+        // The importer reads multi-valued ARTIST / ALBUMARTIST from here.
+        tags.extendedTags = tags.extendedTags.mapValues { values in
+            values.map { TagTextRepair.repaired($0) ?? $0 }
+        }
     }
 
     /// Channels and sample rate for Dolby audio in MP4 from AVFoundation,

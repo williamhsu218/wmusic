@@ -93,8 +93,8 @@ public final class TracksViewModel {
     /// Default sort: artist → album → track number, matching the natural
     /// disc order a user expects when browsing the library.
     public static let defaultSortOrder: [KeyPathComparator<TrackRow>] = [
-        KeyPathComparator(\TrackRow.artistName, comparator: .localizedStandard, order: .forward),
-        KeyPathComparator(\TrackRow.albumName, comparator: .localizedStandard, order: .forward),
+        KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: .forward),
+        KeyPathComparator(\TrackRow.albumName, comparator: .pinyin, order: .forward),
         KeyPathComparator(\TrackRow.trackNumber, order: .forward),
     ]
 
@@ -503,24 +503,24 @@ public final class TracksViewModel {
     // MARK: - Sort column mapping
 
     /// Builds the `KeyPathComparator` that matches a persisted
-    /// `(column, order)` pair.  Strings use `.localizedStandard` so
-    /// "Allman Brothers" sorts before "älfheim" the way users expect.
+    /// `(column, order)` pair. Name columns use `.pinyin`: Chinese names file
+    /// under their pinyin initial, and "Allman Brothers" precedes "älfheim".
     private static func comparator(
         for column: TrackSortColumn,
         order: SortOrder
     ) -> KeyPathComparator<TrackRow> {
         switch column {
         case .title:
-            KeyPathComparator(\TrackRow.title, comparator: .localizedStandard, order: order)
+            KeyPathComparator(\TrackRow.title, comparator: .pinyin, order: order)
 
         case .artist:
-            KeyPathComparator(\TrackRow.artistName, comparator: .localizedStandard, order: order)
+            KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: order)
 
         case .album:
-            KeyPathComparator(\TrackRow.albumName, comparator: .localizedStandard, order: order)
+            KeyPathComparator(\TrackRow.albumName, comparator: .pinyin, order: order)
 
         case .genre:
-            KeyPathComparator(\TrackRow.genre, comparator: .localizedStandard, order: order)
+            KeyPathComparator(\TrackRow.genre, comparator: .pinyin, order: order)
 
         case .year:
             KeyPathComparator(\TrackRow.year, order: order)

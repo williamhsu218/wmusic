@@ -268,12 +268,16 @@ public struct TrackRepository: Sendable {
 
     /// Full-text search across title, artist, album, genre, and composer fields.
     ///
-    /// Returns tracks ranked by FTS5 relevance. Returns an empty array for blank queries.
+    /// Returns tracks ranked by FTS5 relevance, then the Chinese substring or
+    /// pinyin matches full-text search cannot see (`ChineseSearch`). Returns
+    /// an empty array for blank queries.
     public func search(query: String) async throws -> [Track] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         return try await self.database.read { db in
-            try SQL.tracksFTSQuery(trimmed).fetchAll(db)
+            let ranked = try SQL.tracksFTSQuery(trimmed).fetchAll(db)
+            let seen = Set(ranked.compactMap(\.id))
+            return try ranked + ChineseSearch.extraTracks(trimmed, excluding: seen, db: db).map(\.track)
         }
     }
 
@@ -285,7 +289,9 @@ public struct TrackRepository: Sendable {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         return try await self.database.read { db in
-            try SQL.tracksFTSRichQuery(trimmed).fetchAll(db)
+            let ranked = try SQL.tracksFTSRichQuery(trimmed).fetchAll(db)
+            let seen = Set(ranked.compactMap(\.track.id))
+            return try ranked + ChineseSearch.extraTracks(trimmed, excluding: seen, db: db)
         }
     }
 

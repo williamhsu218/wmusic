@@ -46,7 +46,7 @@ public actor NetEaseLyricsClient: LRClibClientProtocol {
                         let result: LyricResponse = try self.decode(data)
                         guard result.code == 200 else { throw LyricsLookupError.httpStatus("NetEase", result.code) }
                         if let text = result.lrc?.lyric, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            return LRCParser.parseDocument(text)
+                            return Self.document(lyric: text, translation: result.tlyric?.lyric)
                         }
                     } catch {
                         try OnlineLyricsClient.propagateCancellation(error)
@@ -125,6 +125,15 @@ public actor NetEaseLyricsClient: LRClibClientProtocol {
     private struct LyricResponse: Decodable {
         let code: Int
         let lrc: Lyric?
+        /// The translation, timed like `lrc`; blank lines for untranslated ones.
+        let tlyric: Lyric?
         struct Lyric: Decodable { let lyric: String? }
+    }
+
+    /// The lyrics with the translation, when there is one, under each line.
+    static func document(lyric: String, translation: String?) -> LyricsDocument {
+        let document = LRCParser.parseDocument(lyric)
+        guard let translation, !translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return document }
+        return LyricsTranslation.attach(LRCParser.parseDocument(translation), to: document)
     }
 }

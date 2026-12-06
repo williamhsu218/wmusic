@@ -9,6 +9,30 @@ public extension TrackRepository {
         }
     }
 
+    /// The saved file URL of each song in `ids` that still exists. A rescan
+    /// can move a remounted NAS folder after a queue captured its songs'
+    /// URLs; this reads the paths the library holds now, in batches.
+    func fileURLs(ids: [Int64]) async throws -> [Int64: String] {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return [:] }
+        return try await self.database.read { db in
+            var urls: [Int64: String] = [:]
+            for offset in stride(from: 0, to: unique.count, by: 500) {
+                let batch = Array(unique[offset ..< min(offset + 500, unique.count)])
+                let placeholders = batch.map { _ in "?" }.joined(separator: ",")
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: "SELECT id, file_url FROM tracks WHERE id IN (\(placeholders))",
+                    arguments: StatementArguments(batch)
+                )
+                for row in rows {
+                    urls[row["id"]] = row["file_url"]
+                }
+            }
+            return urls
+        }
+    }
+
     /// Reads only the saved rows covered by the supplied file/folder paths.
     /// Matching is lexical: an import must never stat unrelated library URLs.
     func fetchAll(sourcePaths: [String]) async throws -> [Track] {

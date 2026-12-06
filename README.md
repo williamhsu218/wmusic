@@ -4,11 +4,11 @@ WMusic 是面向 macOS 本地曲库的 SwiftUI 播放器。`player/` 是从开�
 
 ## 下载
 
-源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.19 (23)**。
+源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.20 (24)**。
 
-下载 `WMusic-1.0.19-macos-arm64.dmg`，打开后将 `WMusic.app` 拖入 Applications。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件、用户数据库或账号凭据，运行时无需安装 Homebrew。
+下载 `WMusic-1.0.20-macos-arm64.dmg`，打开后将 `WMusic.app` 拖入 Applications。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件、用户数据库或账号凭据，运行时无需安装 Homebrew。
 
-此预编译包要求 **Apple Silicon 和 macOS 27+**：主程序的构建目标为 macOS 15，但本次附带音频库的最低系统版本为 macOS 27。应用及 DMG 使用 Apple Development 个人团队签名，**尚未经过 Apple 公证**。首次打开可能被 macOS 阻止；确认下载来源后，请自行前往“系统设置 → 隐私与安全性”查看提示并决定是否允许打开。其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [1.0.19 发布说明](docs/releases/v1.0.19.md)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
+此预编译包要求 **Apple Silicon 和 macOS 27+**。主程序的构建目标为 macOS 15，随包音频库要求 macOS 27。应用及 DMG 使用 Apple Development 个人团队签名，**尚未经过 Apple 公证**。如果 macOS 阻止首次打开，可在确认下载来源后前往“系统设置 → 隐私与安全性”查看提示。其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [1.0.20 发布说明](docs/releases/v1.0.20.md)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
 
 ## 本地开发
 
@@ -83,5 +83,5 @@ Sources 的 **Music Servers** 仍支持 Subsonic/OpenSubsonic 兼容音乐服务
 - `script/check_publish_privacy.py`：检查源码、文档与 Git 历史中的网络地址。
 - `dist/`：本机构建候选的输出目录。
 - `.build-logs/`：构建日志、验收证据与 `install-backups/current-rollback/` 唯一回滚快照。
-- `docs/releases/`：1.0.1 与 1.0.2 的发布说明；之后版本的说明见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases)。
+- `docs/releases/`：本地发布说明。下载与版本列表见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases)。
 - [本地候选验收记录](VALIDATION.md)：构建、运行、合成音频播放和仍待确认的能力。

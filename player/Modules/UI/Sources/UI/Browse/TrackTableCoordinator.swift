@@ -32,6 +32,9 @@ public final class TrackTableCoordinator: NSObject, NSTableViewDelegate {
     // Owned AppKit objects — weak/strong to avoid retain cycles.
     weak var tableView: NSTableView?
     var dataSource: TrackDiffableDataSource?
+    /// The temporary Title/Artist/Album/Length layout shown beside the
+    /// inspector's Queue tab; see `TrackTable+QueueColumns.swift`.
+    let queueColumns = TrackQueueColumnsController()
 
     init(parent: TrackTable) {
         self.parent = parent
@@ -109,6 +112,12 @@ public final class TrackTableCoordinator: NSObject, NSTableViewDelegate {
             self.makeTextCell(cellID: cellID, title: column.identifier == .title)
         }
         cell.textField?.stringValue = TrackTable.displayValue(for: column.identifier, row: row)
+        // Full value for the native tail ellipsis in the compact Queue layout;
+        // cleared otherwise, since cells are reused across both layouts.
+        cell.textField?.toolTip = self.queueColumns.tooltip(
+            for: column.identifier,
+            value: cell.textField?.stringValue ?? ""
+        )
         // preferredFont(forTextStyle:) scales with macOS text size settings.
         let baseFont = NSFont.preferredFont(forTextStyle: .body)
         cell.textField?.font = isNowPlaying
@@ -281,7 +290,10 @@ public final class TrackTableCoordinator: NSObject, NSTableViewDelegate {
     }
 
     @objc func toggleColumnVisibility(_ sender: NSMenuItem) {
-        guard let col = sender.representedObject as? NSTableColumn else { return }
+        // The header menu is detached in the compact Queue layout; never
+        // persist a visibility change made against the interim columns.
+        guard !self.queueColumns.isActive,
+              let col = sender.representedObject as? NSTableColumn else { return }
         col.isHidden.toggle()
         sender.state = col.isHidden ? .off : .on
         // Persist visibility (autosaveTableColumns only saves width and order).

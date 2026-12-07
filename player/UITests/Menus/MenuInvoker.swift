@@ -206,7 +206,7 @@ struct MenuInvoker {
         "Artists": "sidebar.artists", "Genres": "sidebar.genres",
         "Composers": "sidebar.composers", "Recently Added": "sidebar.recentlyAdded",
         "Recently Played": "sidebar.recentlyPlayed", "Most Played": "sidebar.mostPlayed",
-        "Up Next": "sidebar.upNext", "Radio": "sidebar.radio",
+        "Queue": "sidebar.upNext", "Radio": "sidebar.radio",
         "Podcasts": "sidebar.podcasts", "History": "sidebar.history",
     ]
 

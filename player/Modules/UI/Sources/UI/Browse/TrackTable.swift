@@ -102,6 +102,9 @@ public struct TrackTable: NSViewRepresentable {
     var isPlaying = false
     var onDropFiles: (([URL]) -> Void)?
     @AppStorage("appearance.rowDensity") private var rowDensity = "spacious"
+    /// Set by `BocanRootView` on `ContentPane` while the inspector shows its
+    /// Queue tab: show the temporary four-column layout.
+    @Environment(\.trackTableQueueCompact) private var queueCompact
 
     // MARK: NSViewRepresentable
 
@@ -191,6 +194,9 @@ public struct TrackTable: NSViewRepresentable {
 
     public static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator, name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        // Leaving the page with the queue open: autosave stays disarmed, so
+        // the interim columns are never written as preferences.
+        coordinator.queueColumns.teardown()
     }
 
     private func makeScrollView(wrapping tableView: NSTableView) -> NSScrollView {
@@ -293,6 +299,10 @@ public struct TrackTable: NSViewRepresentable {
 
         // 6 — onMove callback changed (e.g. playlist loaded or kind toggled).
         dataSource.onMove = self.onMove
+
+        // 6b — Inspector Queue tab opened or closed: switch the columns in
+        // place. Live width changes are followed by the controller itself.
+        coordinator.queueColumns.update(compact: self.queueCompact, tableView: tableView, scrollView: scrollView)
 
         // 7 — Scroll to the now-playing track when requested.
         self.applyScrollIfNeeded(coordinator: coordinator, tableView: tableView)

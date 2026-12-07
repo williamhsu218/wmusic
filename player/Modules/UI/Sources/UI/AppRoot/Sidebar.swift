@@ -101,7 +101,7 @@ public struct Sidebar: View {
 
             Section {
                 if self.vm.sectionExpansion.queue {
-                    self.sidebarRow(.upNext, symbol: "list.bullet.indent", label: L10n.string("Up Next"))
+                    self.sidebarRow(.upNext, symbol: "list.bullet.indent", label: L10n.string("Queue"))
                         .overlay(TrackDropTarget { ids in
                             Task { await self.vm.addToQueue(trackIDs: ids) }
                         })
@@ -113,7 +113,7 @@ public struct Sidebar: View {
                 }
             } header: {
                 SidebarSectionHeader(
-                    title: L10n.string("Queue"),
+                    title: L10n.string("Playback"),
                     isExpanded: Binding(
                         get: { self.vm.sectionExpansion.queue },
                         set: { self.vm.sectionExpansion.queue = $0 }

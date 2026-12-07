@@ -18,7 +18,7 @@ struct ExpandedNowPlayingPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             if self.selection == .queue {
-                Text(L10n.string("Playing Queue"))
+                Text(L10n.string("Queue"))
                     .font(.title3.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 22)

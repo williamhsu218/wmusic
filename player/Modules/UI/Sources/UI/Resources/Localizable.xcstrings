@@ -28334,6 +28334,12 @@
             "state" : "translated",
             "value" : "Music Server"
           }
+        },
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ḿúšíç Šéŕvéŕ one"
+          }
         }
       }
     },
@@ -28349,6 +28355,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retry server lyrics"
+          }
+        },
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ŕéţŕý šéŕvéŕ ĺýŕíçš one two"
           }
         }
       }
@@ -28366,6 +28378,12 @@
             "state" : "translated",
             "value" : "Lyrics could not be retrieved. Check your connection or try again."
           }
+        },
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ĺýŕíçš çóúĺđ ñóţ ƀé ŕéţŕíévéđ. Çĥéçķ ýóúŕ çóññéçţíóñ óŕ ţŕý áĝáíñ. one two three four five"
+          }
         }
       }
     },
@@ -28381,6 +28399,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No lyrics on this server. Enable online lyrics in Settings to search other sources."
+          }
+        },
+        "en-XA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ñó ĺýŕíçš óñ ţĥíš šéŕvéŕ. Éñáƀĺé óñĺíñé ĺýŕíçš íñ Šéţţíñĝš ţó šéáŕçĥ óţĥéŕ šóúŕçéš. one two three four five six"
           }
         }
       }

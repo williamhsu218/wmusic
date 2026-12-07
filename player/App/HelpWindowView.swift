@@ -101,9 +101,9 @@ private struct GettingStartedSection: View {
                 + " Use Space to play/pause, ⌘→ for next track, and ⌘← for previous."
         ),
         Topic(
-            title: "Up Next queue",
-            body: "Right-click tracks and choose Add to Queue, or drag them onto the Up Next"
-                + " sidebar section. View the queue under Playback → Show Up Next (⌘⌥U)."
+            title: "Queue",
+            body: "Right-click tracks and choose Add to Queue, or drag them onto Queue in the sidebar."
+                + " Open the full queue under Playback → Show Queue (⌘⌥U)."
         ),
         Topic(
             title: "Editing track info",
@@ -197,7 +197,7 @@ private struct ShortcutsSection: View {
             Shortcut(action: "Jump to Current Track", key: "⌘J"),
             Shortcut(action: "Go to Current Album", key: "⌘⌥A"),
             Shortcut(action: "Go to Current Artist", key: "⌘⌥G"),
-            Shortcut(action: "Show Up Next", key: "⌘⌥U"),
+            Shortcut(action: "Show Queue", key: "⌘⌥U"),
             Shortcut(action: "Show Lyrics", key: "⌘⌥L"),
             Shortcut(action: "Show Visualizer", key: "⌘⇧V"),
             Shortcut(action: "Open Fullscreen Visualizer", key: "⌘⇧F"),

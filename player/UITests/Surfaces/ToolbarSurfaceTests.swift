@@ -8,9 +8,6 @@ import XCTest
 /// a tooltip spot-check. The `controls` table is the reviewable artifact;
 /// `SurfaceCrawler` interprets it.
 ///
-/// Negative-test drill (verified manually 2026-08-11): renaming
-/// `toolbar.lyrics` in the table to a non-existent identifier failed the
-/// crawl with "control toolbar.lyricsX (Lyrics pane toggle) is missing".
 @MainActor
 final class ToolbarSurfaceTests: XCTestCase {
     private var session: E2ESession!
@@ -23,7 +20,7 @@ final class ToolbarSurfaceTests: XCTestCase {
     /// Toolbar identifiers this suite covers, for the phase 31 completeness
     /// test (every registered surface identifier lives in exactly one table).
     static let coveredIdentifiers = [
-        "toolbar.back", "toolbar.forward", "toolbar.lyrics",
+        "toolbar.back", "toolbar.forward", "toolbar.inspector",
         "toolbar.visualizer", "toolbar.miniPlayer", "toolbar.immersive",
         "toolbar.identifyTrack",
     ]
@@ -52,12 +49,13 @@ final class ToolbarSurfaceTests: XCTestCase {
                 app.windows.firstMatch.title == "Albums"
             },
             SurfaceControl(
-                "toolbar.lyrics", "Lyrics pane toggle",
-                restore: { _, inv in inv.element("toolbar.lyrics").click()
+                "toolbar.inspector", "Playback Panel toggle",
+                restore: { _, inv in inv.element("toolbar.inspector").click()
                     inv.settle(0.3)
                 }
             ) { _, inv, context in
-                inv.element("toolbar.lyrics").label != context.priorLabel
+                let value = inv.element("toolbar.inspector").value as? String
+                return context.priorValue == "off" && value == "on"
             },
             SurfaceControl(
                 "toolbar.visualizer", "Visualizer pane toggle",
@@ -127,7 +125,7 @@ final class ToolbarSurfaceTests: XCTestCase {
         // Hovering a control the mouse already rests on shows no tooltip, so
         // move away first, then to each target.
         for (identifier, help) in [
-            ("toolbar.lyrics", "Toggle lyrics pane"),
+            ("toolbar.inspector", "Queue, lyrics, and track information"),
             ("toolbar.visualizer", "Toggle visualizer pane"),
             ("toolbar.identifyTrack", "Identify track using AcoustID"),
         ] {

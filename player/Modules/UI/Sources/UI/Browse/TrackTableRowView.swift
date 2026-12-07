@@ -106,18 +106,33 @@ class TrackTextCell: NSTableCellView {
 
 final class TrackTitleCell: TrackTextCell {
     let indicator: NSHostingView<PlayingBarsIndicator> = {
-        let view = NSHostingView(rootView: PlayingBarsIndicator(isPlaying: false))
+        let view = NSHostingView(rootView: PlayingBarsIndicator(isPlaying: false, color: Color.textPrimary))
         view.isHidden = true
         return view
     }()
 
     private(set) var playbackState: Bool?
 
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            guard oldValue != self.backgroundStyle, !self.indicator.isHidden else { return }
+            self.refreshIndicator()
+        }
+    }
+
     func updatePlaybackIndicator(isCurrent: Bool, isPlaying: Bool) {
         let next: Bool? = isCurrent ? isPlaying : nil
         guard self.playbackState != next else { return }
         self.playbackState = next
         self.indicator.isHidden = !isCurrent
-        self.indicator.rootView = PlayingBarsIndicator(isPlaying: next == true)
+        self.refreshIndicator()
+    }
+
+    /// Rebuilds the bars from the current playback state and row background:
+    /// the native selected-text colour on an emphasized row, else adaptive text.
+    private func refreshIndicator() {
+        let color = self.backgroundStyle == .emphasized
+            ? Color(nsColor: .alternateSelectedControlTextColor) : Color.textPrimary
+        self.indicator.rootView = PlayingBarsIndicator(isPlaying: self.playbackState == true, color: color)
     }
 }

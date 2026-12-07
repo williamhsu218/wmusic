@@ -268,7 +268,7 @@ private struct QueueContentView: View {
                 )
             }
         }
-        .navigationTitle(L10n.string("Up Next"))
+        .navigationTitle(L10n.string("Queue"))
         // Accept streamed Subsonic songs dragged in from a server's song list (#332).
         .overlay(SubsonicSongDropTarget { payloads in
             Task {

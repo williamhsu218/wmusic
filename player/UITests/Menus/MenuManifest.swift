@@ -247,7 +247,7 @@ enum MenuManifest {
                 row: "Clear Queue",
                 enablement: [.freshLaunch: false, .trackPlaying: true, .radioCurrent: true]
             ),
-            .own("Show Up Next", key: "⌥⌘U", binding: "showUpNext", row: "Show Up Next"),
+            .own("Show Queue", key: "⌥⌘U", binding: "showUpNext", row: "Show Queue"),
             .own("Playback Speed", submenu: [
                 // From NowPlayingViewModel.quickRates via PlaybackRateLabel;
                 // "1.2×" here once meant the label lied about the 1.25 rate.

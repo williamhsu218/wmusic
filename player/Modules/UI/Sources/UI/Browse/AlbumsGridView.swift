@@ -224,6 +224,8 @@ public struct AlbumsGridView: View {
                 self.albumGrid
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.bgPrimary)
         .navigationTitle(self.titleOverride ?? L10n.string("Albums"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

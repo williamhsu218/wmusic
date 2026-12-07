@@ -295,7 +295,7 @@ struct BocanCommands: Commands {
             .keyboardShortcut(KeyBindings.clearQueue)
             .disabled(!self.vm.nowPlaying.hasCurrentItem)
 
-            Button("Show Up Next") {
+            Button("Show Queue") {
                 Task { await self.vm.selectDestination(.upNext) }
             }
             .keyboardShortcut(KeyBindings.showUpNext)

@@ -119,15 +119,14 @@ final class FoundationJourneys: XCTestCase {
         // Non-vacuity guard: launch #2 must actually restore the radio
         // queue, or this test proves nothing about the wedge path. The
         // strip intentionally shows "Not playing" for a restored live
-        // stream (no position to resume), so look in Up Next instead: its
+        // stream (no position to resume), so look in Queue instead: its
         // slice starts at the playhead, so the restored current item is
         // its first row.
-        let upNext = second.staticTexts["Up Next"].firstMatch
-        XCTAssertTrue(
-            upNext.waitForExistence(timeout: 15),
-            "Expected the sidebar's Up Next row after relaunch"
-        )
-        upNext.click()
+        let secondInvoker = MenuInvoker(app: second)
+        secondInvoker.selectSidebar("Queue")
+        secondInvoker.waitFor("Queue page after selecting the sidebar destination") {
+            second.windows.firstMatch.title == "Queue"
+        }
         // Queue rows are single accessibility elements with a composed label
         // ("Now playing: <title>, <artist>, <duration>"), so match by
         // substring rather than an exact static text.
@@ -136,7 +135,7 @@ final class FoundationJourneys: XCTestCase {
             .firstMatch
         XCTAssertTrue(
             wedgeRow.waitForExistence(timeout: 15),
-            "Expected the persisted radio queue to restore into Up Next"
+            "Expected the persisted radio queue to restore into Queue"
         )
 
         second.staticTexts["Songs"].firstMatch.click()

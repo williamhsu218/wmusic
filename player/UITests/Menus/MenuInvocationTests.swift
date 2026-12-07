@@ -281,21 +281,20 @@ final class MenuInvocationTests: XCTestCase {
         inv.dismissSheet()
         inv.waitFor("tag editor gone") { !app.sheets.firstMatch.exists }
 
-        // Queue inserts verified through Up Next, which covers Show Up
-        // Next itself (window titles follow the destination).
+        // Show Queue must open the destination with the inserted tracks.
         app.firstTrackRow.click()
         self.run(["Track", "Play Next"], inv)
-        self.run(["Playback", "Show Up Next"], inv)
-        inv.waitFor("Up Next shows the inserted track") {
-            app.windows.firstMatch.title == "Up Next"
+        self.run(["Playback", "Show Queue"], inv)
+        inv.waitFor("Queue shows the inserted track") {
+            app.windows.firstMatch.title == "Queue"
                 && inv.mainWindowContains(E2ESession.fixtureTitle)
         }
 
         inv.selectSidebar("Songs")
         app.staticTexts["E2E Tone Two"].click()
         self.run(["Track", "Add to Queue"], inv)
-        self.run(["Playback", "Show Up Next"], inv)
-        inv.waitFor("Up Next shows the appended track") {
+        self.run(["Playback", "Show Queue"], inv)
+        inv.waitFor("Queue shows the appended track") {
             inv.mainWindowContains("E2E Tone Two")
         }
 

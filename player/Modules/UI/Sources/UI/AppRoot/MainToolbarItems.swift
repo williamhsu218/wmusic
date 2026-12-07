@@ -2,11 +2,9 @@ import SwiftUI
 
 // MARK: - MainToolbarItems
 
-/// The main window's navigation-placement toolbar group: history, the view
-/// toggles (mini player, playback panel, visualizer, Immersive Mode) and Identify
-/// Track. Split out of ``BocanRootView`` to keep that file under the length
-/// cap. A plain struct: the root re-evaluates on every value it passes in,
-/// so the labels and enablement stay live without wrappers here.
+/// Main-window history, playback windows, track identification and pane toggles.
+/// The pane toggles sit beside search, with track identification in its own
+/// group on macOS 26 and later.
 struct MainToolbarItems: ToolbarContent {
     let vm: LibraryViewModel
     let miniPlayerOpen: Bool
@@ -40,6 +38,7 @@ struct MainToolbarItems: ToolbarContent {
             .keyboardShortcut("]", modifiers: .command)
             .accessibilityIdentifier(A11y.Toolbar.forward)
         }
+        // Playback-window controls: Mini Player and Immersive Mode.
         ToolbarItemGroup(placement: .primaryAction) {
             Button(
                 self.miniPlayerOpen ? L10n.string("Hide Mini Player") : L10n.string("Show Mini Player"),
@@ -53,22 +52,30 @@ struct MainToolbarItems: ToolbarContent {
             .accessibilityValue(self.miniPlayerOpen ? L10n.string("on") : L10n.string("off"))
 
             Button(
-                self.inspectorShown ? L10n.string("Hide Playback Panel") : L10n.string("Show Playback Panel"),
-                systemImage: "sidebar.right"
+                self.immersiveOpen ? L10n.string("Exit Immersive Mode") : L10n.string("Enter Immersive Mode"),
+                systemImage: "arrow.up.left.and.arrow.down.right"
             ) {
-                let visible = self.inspectorShown
-                self.visualizerPaneVisible.wrappedValue = false
-                self.lyricsPaneVisible.wrappedValue = !visible
+                self.toggleImmersive()
             }
-            .help(L10n.string("Queue, lyrics, and track information"))
-            .accessibilityIdentifier("toolbar.inspector")
-            .foregroundStyle(self.inspectorShown ? Color.accentColor : Color.primary)
-            .accessibilityValue(self.inspectorShown ? L10n.string("on") : L10n.string("off"))
+            .help(L10n.string("Toggle Immersive Mode (⇧⌘I)"))
+            .accessibilityIdentifier(A11y.Toolbar.immersiveToggle)
+            .foregroundStyle(self.immersiveOpen ? Color.accentColor : Color.primary)
+            .accessibilityValue(self.immersiveOpen ? L10n.string("on") : L10n.string("off"))
+        }
 
+        if #available(macOS 26.0, *) {
+            self.identifyTrackItem
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            self.identifyTrackItem
+        }
+
+        // Right-hand pane controls nearest search: Visualizer and Playback Panel.
+        ToolbarItemGroup(placement: .primaryAction) {
             Button(
                 self.visualizerPaneVisible.wrappedValue ? L10n.string("Hide Visualizer") : L10n.string("Show Visualizer"),
                 // Spectrum-bars glyph, distinct from the waveform +
-                // magnifier used by Identify Track right beside it.
+                // magnifier used by Identify Track.
                 systemImage: "chart.bar.xaxis"
             ) {
                 if !self.visualizerPaneVisible.wrappedValue {
@@ -81,17 +88,24 @@ struct MainToolbarItems: ToolbarContent {
             .foregroundStyle(self.visualizerPaneVisible.wrappedValue ? Color.accentColor : Color.primary)
             .accessibilityValue(self.visualizerPaneVisible.wrappedValue ? L10n.string("on") : L10n.string("off"))
 
-            Button(
-                self.immersiveOpen ? L10n.string("Exit Immersive Mode") : L10n.string("Enter Immersive Mode"),
-                systemImage: "arrow.up.left.and.arrow.down.right"
-            ) {
-                self.toggleImmersive()
+            Button {
+                let visible = self.inspectorShown
+                self.visualizerPaneVisible.wrappedValue = false
+                self.lyricsPaneVisible.wrappedValue = !visible
+            } label: {
+                Label(L10n.string("Playback Panel"), systemImage: "sidebar.right")
+                    .labelStyle(.iconOnly)
             }
-            .help(L10n.string("Toggle Immersive Mode (⇧⌘I)"))
-            .accessibilityIdentifier(A11y.Toolbar.immersiveToggle)
-            .foregroundStyle(self.immersiveOpen ? Color.accentColor : Color.primary)
-            .accessibilityValue(self.immersiveOpen ? L10n.string("on") : L10n.string("off"))
+            .help(L10n.string("Queue, lyrics, and track information"))
+            .accessibilityLabel(self.inspectorShown ? L10n.string("Hide Playback Panel") : L10n.string("Show Playback Panel"))
+            .accessibilityIdentifier("toolbar.inspector")
+            .foregroundStyle(self.inspectorShown ? Color.accentColor : Color.primary)
+            .accessibilityValue(self.inspectorShown ? L10n.string("on") : L10n.string("off"))
+        }
+    }
 
+    private var identifyTrackItem: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
             Button(L10n.string("Identify Track"), systemImage: "waveform.badge.magnifyingglass") {
                 self.vm.showIdentifyTrackForCurrentSelection()
             }

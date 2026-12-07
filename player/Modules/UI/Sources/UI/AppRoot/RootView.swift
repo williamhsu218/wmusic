@@ -111,6 +111,7 @@ public struct BocanRootView: View {
                     Sidebar(vm: self.vm)
                 } detail: {
                     ContentPane(vm: self.vm)
+                        .environment(\.trackTableQueueCompact, self.showsInspectorQueue)
                 }
 
                 if self.visualizerVisible || self.lyricsPaneVisible {
@@ -478,6 +479,11 @@ public struct BocanRootView: View {
         withTransaction(Transaction(animation: nil)) {
             self.expandedPrewarmed = true
         }
+    }
+
+    /// The visualizer takes precedence in the playback inspector.
+    private var showsInspectorQueue: Bool {
+        self.lyricsPaneVisible && !self.visualizerVisible && self.inspectorSelection == "queue"
     }
 
     @ViewBuilder

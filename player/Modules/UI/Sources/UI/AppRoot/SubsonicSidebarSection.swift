@@ -106,6 +106,7 @@ public struct SubsonicSidebarSection: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(localized: "Sources")
+                            .foregroundStyle(Color.textSecondary)
                         Image(systemName: self.sectionExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Color.textTertiary)
@@ -291,6 +292,7 @@ struct SidebarSectionHeader: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(self.title)
+                        .foregroundStyle(Color.textSecondary)
                     Image(systemName: self.isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Color.textTertiary)

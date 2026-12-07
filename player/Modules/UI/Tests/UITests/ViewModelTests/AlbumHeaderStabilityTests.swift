@@ -59,7 +59,7 @@ struct AlbumHeaderStabilityTests {
         #expect(firstInput.verticalOffset(after: CGRect(x: 0, y: 250, width: 600, height: 300)) == 250)
     }
 
-    @Test("reused title cells stop hidden indicators and reflect pause state")
+    @Test("title cell indicators follow row emphasis, pause and reuse")
     func reusedPlaybackIndicator() {
         let cell = TrackTitleCell()
         cell.updatePlaybackIndicator(isCurrent: false, isPlaying: true)
@@ -68,8 +68,15 @@ struct AlbumHeaderStabilityTests {
         cell.updatePlaybackIndicator(isCurrent: true, isPlaying: true)
         #expect(!cell.indicator.isHidden)
         #expect(cell.indicator.rootView.isPlaying)
+        #expect(cell.indicator.rootView.color == Color.textPrimary)
+        cell.backgroundStyle = .emphasized
+        let selectedColor = Color(nsColor: .alternateSelectedControlTextColor)
+        #expect(cell.indicator.rootView.color == selectedColor)
         cell.updatePlaybackIndicator(isCurrent: true, isPlaying: false)
         #expect(!cell.indicator.rootView.isPlaying)
+        #expect(cell.indicator.rootView.color == selectedColor)
+        cell.backgroundStyle = .normal
+        #expect(cell.indicator.rootView.color == Color.textPrimary)
         cell.updatePlaybackIndicator(isCurrent: false, isPlaying: true)
         #expect(cell.indicator.isHidden)
         #expect(!cell.indicator.rootView.isPlaying)

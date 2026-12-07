@@ -73,8 +73,8 @@ public struct NowPlayingStrip: View {
                             .controlSize(.small)
                             .foregroundStyle(self.inspectorVisible && self.inspectorSelection == "queue" ? Color.accentColor : Color
                                 .textSecondary)
-                            .help(L10n.string("Playing Queue"))
-                            .accessibilityLabel(L10n.string("Playing Queue"))
+                            .help(L10n.string("Queue"))
+                            .accessibilityLabel(L10n.string("Queue"))
                             .accessibilityValue(self.inspectorVisible && self.inspectorSelection == "queue" ? L10n.string("on") : L10n
                                 .string("off"))
                             .accessibilityIdentifier("nowPlayingStrip.queue")

@@ -64,6 +64,7 @@
 		3040E954FD2877629B29F18F /* HistoryConventionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1F913337FE7D80664009D9 /* HistoryConventionTests.swift */; };
 		30FF0315CF8C0B599D8A50AC /* SubsonicCapabilityObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D68C949E587C48064DA7121 /* SubsonicCapabilityObserver.swift */; };
 		3271E3DB75439910AA2F11DA /* ChannelLayoutLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E75F39506E492E25A3029604 /* ChannelLayoutLabelTests.swift */; };
+		32A8FD7DFA484A4202A4F392 /* TrackTableQueueColumnsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88125235A927F4B805F24356 /* TrackTableQueueColumnsTests.swift */; };
 		33EA2C02D087ABCDE2AB7AAF /* LibraryDestinationPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3964066EC248C5C8FA25D56 /* LibraryDestinationPersistenceTests.swift */; };
 		346EE4604910A14A1302EA29 /* FileDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8FA9F72C0472415E7827601 /* FileDropTests.swift */; };
 		360ACF651075DD2E38C74853 /* dmg-background@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = E3C3D9C828BB06085A4E0EA5 /* dmg-background@2x.png */; };
@@ -444,6 +445,7 @@
 		83B99367CD7C96994CE9FF80 /* TypeToSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypeToSearchTests.swift; sourceTree = "<group>"; };
 		86609285677EA66C846D3FDC /* QuitGuardStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuitGuardStateTests.swift; sourceTree = "<group>"; };
 		866C1D90C0AAD4FCBA4CA5FC /* PlaylistImportSheetConventionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistImportSheetConventionTests.swift; sourceTree = "<group>"; };
+		88125235A927F4B805F24356 /* TrackTableQueueColumnsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackTableQueueColumnsTests.swift; sourceTree = "<group>"; };
 		88CDE06C76B8F0C5891A9A84 /* CacheDirectoryMarkerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheDirectoryMarkerTests.swift; sourceTree = "<group>"; };
 		8929B62314FB8D67123CC447 /* PlaylistDetailViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailViewModelTests.swift; sourceTree = "<group>"; };
 		895EDA1D2F5C04C7F4A666BB /* MenuCrawler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuCrawler.swift; sourceTree = "<group>"; };
@@ -864,6 +866,7 @@
 				11E51128CC37D446E9B3634D /* TracksViewModelTests.swift */,
 				4974E7D03EB41C73C23C1851 /* TracksViewRemoveFromPlaylistConfirmationTests.swift */,
 				A28EB1B7BF5D8B9F35F24843 /* TrackTableDragTests.swift */,
+				88125235A927F4B805F24356 /* TrackTableQueueColumnsTests.swift */,
 				9567CADBAA68F6A896F60E0D /* TrackTableSortChainTests.swift */,
 				C0FE7DB1923DB9DC1F10B783 /* TranscriptParserTests.swift */,
 				E683E59A506930A7D6899F5C /* TranscriptViewConventionTests.swift */,
@@ -1454,6 +1457,7 @@
 				4F66AFD8D90284DE6FA5B88F /* TrackRowContentTests.swift in Sources */,
 				6DFB6DCC358EF0543C4BE212 /* TrackSortChainTests.swift in Sources */,
 				1BE075CCA10285155142000B /* TrackTableDragTests.swift in Sources */,
+				32A8FD7DFA484A4202A4F392 /* TrackTableQueueColumnsTests.swift in Sources */,
 				E8C39216DD5AD8D6B067A35F /* TrackTableSortChainTests.swift in Sources */,
 				CDC6FA7516C4C15CBFBDF92F /* TracksViewModelTests.swift in Sources */,
 				BEA7762AAF83D96A7AA9F607 /* TracksViewRemoveFromPlaylistConfirmationTests.swift in Sources */,
@@ -1632,7 +1636,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/Bocan.entitlements;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -1768,7 +1772,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/Bocan.entitlements;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

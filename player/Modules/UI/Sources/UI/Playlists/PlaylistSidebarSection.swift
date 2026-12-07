@@ -43,6 +43,7 @@ public struct PlaylistSidebarSection: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(localized: "Playlists")
+                            .foregroundStyle(Color.textSecondary)
                         Image(systemName: self.isCollapsed ? "chevron.down" : "chevron.up")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Color.textTertiary)

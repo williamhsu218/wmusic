@@ -19,4 +19,13 @@ public extension TracksViewModel {
         self.scrollTargetTrackID = trackID
         self.scrollRequest += 1
     }
+
+    /// `true` once per request. The count is kept here because tables come and
+    /// go: a new one used to treat the current value as a request it had not
+    /// seen, and every rebuilt list jumped to the playing song unasked.
+    internal func claimScrollRequest(_ request: Int) -> Bool {
+        guard request > self.claimedScrollRequest else { return false }
+        self.claimedScrollRequest = request
+        return true
+    }
 }

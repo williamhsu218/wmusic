@@ -16,6 +16,9 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
     @Published public private(set) var smartPlaylist: SmartPlaylist?
     @Published public private(set) var tracks: [Track] = []
     @Published public private(set) var isLoading = false
+    /// `false` until the first result arrives, which for a live playlist is
+    /// after `isLoading` has already dropped.
+    @Published public private(set) var hasLoaded = false
     @Published public var lastError: String?
 
     // MARK: - Computed
@@ -40,6 +43,7 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
 
     private let service: SmartPlaylistService
     private var observationTask: Task<Void, Never>?
+    private var loadedID: Int64?
     private let log = AppLogger.make(.ui)
 
     // MARK: - Init
@@ -57,6 +61,11 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
     public func load(playlistID: Int64) async {
         self.observationTask?.cancel()
         self.observationTask = nil
+        if self.loadedID != playlistID {
+            self.tracks = []
+            self.hasLoaded = false
+        }
+        self.loadedID = playlistID
         self.isLoading = true
         self.lastError = nil
 
@@ -73,11 +82,13 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
                 // `playlist_tracks` and do not subscribe to updates.
                 self.tracks = try await self.service.tracks(for: playlistID)
                 self.isLoading = false
+                self.hasLoaded = true
             }
         } catch {
             self.log.error("smartPlaylist.detail.load.failed", ["error": String(reflecting: error)])
             self.lastError = L10n.string("Could not load smart playlist.")
             self.isLoading = false
+            self.hasLoaded = true
         }
     }
 
@@ -111,6 +122,7 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
                 for try await newTracks in await self.service.observe(playlistID) {
                     await MainActor.run {
                         self.tracks = newTracks
+                        self.hasLoaded = true
                     }
                 }
             } catch {
@@ -118,6 +130,7 @@ public final class SmartPlaylistDetailViewModel: ObservableObject {
                     // Task cancellation is normal when the view dismisses — don't report it as an error.
                     guard !(error is CancellationError) else { return }
                     self.log.error("smartPlaylist.observe.failed", ["error": String(reflecting: error)])
+                    self.hasLoaded = true
                     self.lastError = L10n.string("Live updates unavailable.")
                 }
             }

@@ -19,8 +19,8 @@ public final class TrackTableCoordinator: NSObject, NSTableViewDelegate {
     var applied = TrackTableUpdatePlan.Applied()
     var hasAppliedInitialSnapshot = false
     private var scrollObservation = TrackScrollObservation()
-    /// Tracks the last scroll-request counter processed to avoid re-scrolling.
-    var lastScrollRequest: Int = -1
+    /// Set once this table has been put back where its list was left.
+    var hasRestoredScroll = false
 
     // Guards against feedback loops when syncing selection / sort.
     var isSyncingSelection = false

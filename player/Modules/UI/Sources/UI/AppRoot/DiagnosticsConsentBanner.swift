@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Non-modal consent prompt shown once at first launch.
 ///
-/// Displayed as a `.safeAreaInset(edge: .top)` overlay in `BocanRootView` so
+/// Displayed as a row above the playback strip in `BocanRootView` so
 /// it never grabs keyboard focus, never triggers an NSAlert run-loop spin, and
 /// therefore cannot cause an audio pop.  It collapses automatically once the
 /// user responds (either accepting or declining).
@@ -55,7 +55,7 @@ struct DiagnosticsConsentBanner: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             Divider()
         }
         .accessibilityElement(children: .contain)

@@ -327,6 +327,8 @@ public struct ArtistsView: View {
     /// String-backed (`CollectionViewModeStorage`) so the "View as" menu's writes
     /// reliably redraw this listing; see that wrapper's note (ADR-074).
     @CollectionViewModeStorage("artists.viewMode") private var viewMode
+    /// Follows the list so it can reopen where it was left.
+    @State private var scrollTracker = ListScrollTracker()
 
     public init(vm: ArtistsViewModel, library: LibraryViewModel, searchQuery: String) {
         self.vm = vm
@@ -336,10 +338,17 @@ public struct ArtistsView: View {
 
     public var body: some View {
         Group {
-            if self.vm.isLoading {
-                LoadingState()
+            // Artists first, loading second: see `AlbumsGridView`.
+            if !self.vm.artists.isEmpty {
+                if self.viewMode == .grid {
+                    ArtistsGridContent(vm: self.vm, library: self.library, searchQuery: self.searchQuery)
+                } else {
+                    self.artistList
+                }
+            } else if self.vm.isLoading {
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if self.vm.artists.isEmpty {
+            } else {
                 let activeQuery = self.library.searchQuery.trimmingCharacters(in: .whitespaces)
                 if !activeQuery.isEmpty {
                     EmptyState(
@@ -370,10 +379,6 @@ public struct ArtistsView: View {
                         Task { await self.library.addFolderByPicker() }
                     }
                 }
-            } else if self.viewMode == .grid {
-                ArtistsGridContent(vm: self.vm, library: self.library, searchQuery: self.searchQuery)
-            } else {
-                self.artistList
             }
         }
         .navigationTitle(L10n.string("Artists"))
@@ -411,18 +416,18 @@ public struct ArtistsView: View {
     private var artistList: some View {
         ScrollViewReader { proxy in
             self.artistListContent
-                // Re-center the last-visited artist when the list (re)appears or
-                // reloads, so returning from an artist lands where the user left
-                // off rather than back at the top.
+                // The tracker puts the list back where it was. With nothing saved
+                // (the grid was used), the last-visited artist is centred.
                 .onAppear { self.restoreScrollPosition(proxy) }
-                .onChange(of: self.vm.artists.map(\.id)) { _, _ in self.restoreScrollPosition(proxy) }
+                .remembersScroll(self.scrollTracker, in: self.library.scrollMemory, as: self.scrollKey)
         }
     }
 
-    /// Restores the artist list to the last-visited artist, centered, so a round
-    /// trip into an artist detail view returns to roughly where the user was.
+    private var scrollKey: ListScrollMemory.Key { .init(destination: .artists, query: self.searchQuery) }
+
     private func restoreScrollPosition(_ proxy: ScrollViewProxy) {
-        guard self.vm.lastVisitedArtistID != nil else { return }
+        guard self.library.scrollMemory.position(for: self.scrollKey) == nil,
+              self.vm.lastVisitedArtistID != nil else { return }
         proxy.scrollTo(self.vm.lastVisitedArtistID, anchor: .center)
     }
 
@@ -472,6 +477,7 @@ public struct ArtistsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .leadsScroll(self.scrollTracker, isFirst: artist.id == self.vm.artists.first?.id)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(artist.name)
             .accessibilityHint(L10n.string("Open artist"))

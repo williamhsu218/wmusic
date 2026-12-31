@@ -91,7 +91,7 @@ public struct TrackTable: NSViewRepresentable {
     let emphasizesPlayCount: Bool
     let playlistNodes: [PlaylistNode]
     let actions: TrackContextMenuActions
-    /// Each increment triggers a scroll-to-now-playing in `updateNSView`.
+    /// Each increment asks for one scroll, carried out in `updateNSView`.
     let scrollRequest: Int
     /// Track a pending scroll request targets; `nil` scrolls to now-playing.
     let scrollTargetTrackID: Int64?
@@ -101,6 +101,8 @@ public struct TrackTable: NSViewRepresentable {
     var onScroll: ((CGFloat) -> Void)?
     var isPlaying = false
     var onDropFiles: (([URL]) -> Void)?
+    /// Keeps the list's place across rebuilds; `nil` leaves scrolling alone.
+    var scrollLink: TrackTableScrollLink?
     @AppStorage("appearance.rowDensity") private var rowDensity = "spacious"
     /// Set by `BocanRootView` on `ContentPane` while the inspector shows its
     /// Queue tab: show the temporary four-column layout.
@@ -194,6 +196,7 @@ public struct TrackTable: NSViewRepresentable {
 
     public static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator, name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        Self.rememberScroll(coordinator: coordinator)
         // Leaving the page with the queue open: autosave stays disarmed, so
         // the interim columns are never written as preferences.
         coordinator.queueColumns.teardown()
@@ -304,7 +307,8 @@ public struct TrackTable: NSViewRepresentable {
         // place. Live width changes are followed by the controller itself.
         coordinator.queueColumns.update(compact: self.queueCompact, tableView: tableView, scrollView: scrollView)
 
-        // 7 — Scroll to the now-playing track when requested.
+        // 7 — Reopen where the list was left, then honour a pending request.
+        self.restoreScrollIfNeeded(coordinator: coordinator, tableView: tableView)
         self.applyScrollIfNeeded(coordinator: coordinator, tableView: tableView)
         let visible = tableView.rows(in: tableView.visibleRect)
         let titleIndex = tableView.tableColumns.firstIndex(where: { $0.identifier == .title })
@@ -421,17 +425,6 @@ public struct TrackTable: NSViewRepresentable {
         )
         if !columnIndexes.isEmpty {
             tableView.reloadData(forRowIndexes: rowIndexes, columnIndexes: columnIndexes)
-        }
-    }
-
-    private func applyScrollIfNeeded(coordinator: TrackTableCoordinator, tableView: NSTableView) {
-        guard self.scrollRequest != coordinator.lastScrollRequest else { return }
-        coordinator.lastScrollRequest = self.scrollRequest
-        // nowPlayingTrackID is Track.ID? (a double optional); flatten it.
-        let target: Int64? = self.scrollTargetTrackID ?? self.nowPlayingTrackID.flatMap(\.self)
-        if let target,
-           let idx = coordinator.rows.firstIndex(where: { $0.id == target }) {
-            tableView.scrollRowToVisible(idx)
         }
     }
 

@@ -38,6 +38,9 @@ struct CollectionCardGrid<MenuContent: View>: View {
     @State private var liveScrollOffset: CGFloat = 0
     /// Where the user was when the current search began; consumed on clear.
     @State private var preSearchOffset: Double?
+    /// The cleared search's offset, still owed to cards that reload after the
+    /// clear. Dropped once reached, so a later refresh cannot move the grid.
+    @State private var pendingOffset: Double?
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: self.scaledMinWidth), spacing: Theme.albumGridSpacing)]
@@ -61,16 +64,27 @@ struct CollectionCardGrid<MenuContent: View>: View {
             .padding(Theme.albumGridSpacing)
         }
         .scrollPosition(self.$scrollPosition)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, newY in
+        // The inset makes this the offset `scrollTo(y:)` takes; see `AlbumsGridView`.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, newY in
             self.liveScrollOffset = newY
+            if let pending = self.pendingOffset, abs(Double(newY) - pending) < 1 {
+                self.pendingOffset = nil
+            }
         }
-        // Restore the saved offset when the grid (re)appears or its contents
-        // reload, mirroring `AlbumsGridView`. Content changes caused by an
-        // active filter must not re-apply the drill-in offset — filtered
-        // results read from the top.
+        // Restore the saved offset when the grid (re)appears, and save it on
+        // the way out, mirroring `AlbumsGridView`. A reload moves the grid only
+        // to finish a cleared search; filtered results read from the top.
         .onAppear { self.restoreScrollOffset() }
+        .modifier(GridScrollRestore(
+            position: self.$scrollPosition,
+            savedOffset: self.scrollOffset,
+            currentOffset: self.$liveScrollOffset
+        ))
+        .onDisappear { self.scrollOffset = Double(self.liveScrollOffset) }
         .onChange(of: self.models.map(\.id)) { _, _ in
             guard self.trimmedQuery.isEmpty else { return }
+            guard self.pendingOffset != nil else { return }
+            self.pendingOffset = nil
             self.restoreScrollOffset()
         }
         .onChange(of: self.searchQuery) { old, new in
@@ -90,10 +104,12 @@ struct CollectionCardGrid<MenuContent: View>: View {
         let isActive = !new.trimmingCharacters(in: .whitespaces).isEmpty
         if !wasActive, isActive {
             self.preSearchOffset = Double(self.liveScrollOffset)
+            self.pendingOffset = nil
             self.scrollPosition.scrollTo(edge: .top)
         } else if wasActive, !isActive {
             if let anchor = self.preSearchOffset {
                 self.scrollOffset = anchor
+                self.pendingOffset = anchor
                 self.preSearchOffset = nil
             }
             self.restoreScrollOffset()
@@ -108,7 +124,10 @@ struct CollectionCardGrid<MenuContent: View>: View {
     }
 
     private func restoreScrollOffset() {
-        guard self.scrollOffset > 0 else { return }
+        guard self.scrollOffset > 0 else {
+            self.scrollPosition.scrollTo(edge: .top)
+            return
+        }
         self.scrollPosition.scrollTo(y: CGFloat(self.scrollOffset))
     }
 }

@@ -123,6 +123,10 @@ public struct BocanRootView: View {
                         }
                 }
             }
+            // Down here, not at the top: the split view ignores a top inset set
+            // outside it, and a row above it leaves the table header behind the
+            // toolbar's blur. Answering a banner here moves no list row either.
+            self.launchBanner
             NowPlayingStrip(
                 vm: self.vm.nowPlaying,
                 scrobbleSettingsVM: self.scrobbleSettingsVM,
@@ -160,13 +164,6 @@ public struct BocanRootView: View {
             self.visualizerVM.paneVisible = visible
         }
         .modifier(LyricsPlaybackDriver(lyricsVM: self.lyricsVM, nowPlaying: self.vm.nowPlaying))
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if self.didCrashPreviously {
-                CrashRecoveryBanner()
-            } else if !self.diagnosticsConsentAsked, self.libraryHasContent {
-                DiagnosticsConsentBanner()
-            }
-        }
         .environmentObject(self.vm)
         .environment(\.lyricsViewModel, self.lyricsVM)
         .task {
@@ -175,29 +172,13 @@ public struct BocanRootView: View {
             let dw = self.dismissWindow
             self.windowMode.openWindow = { id in ow(id: id) }
             self.windowMode.dismissWindow = { id in dw(id: id) }
-            // Load the playlist sidebar BEFORE restoring UI state so that a
-            // saved .folder destination doesn't briefly show "Folder Not Found"
-            // while playlistSidebar.nodes is still empty. Per-phase timing comes
-            // from Telemetry.timer signposts inside the called methods.
-            await self.vm.playlistSidebar.reload()
-            // Bootstrap Subsonic clients before restoring navigation state.
-            // This ensures that any persisted Subsonic destination (e.g.
-            // .subsonicSongs) can load immediately without racing against the
-            // background hydration task that calls reloadClients() in BocanApp.
-            await self.vm.bootstrapSubsonic()
-            await self.vm.restoreUIState()
-            self.windowMode.restoreIfNeeded()
-            // Immersive Mode left open last time reopens after bootstrap
-            // (ADR-089), the same point the mini player restores; its scene
-            // restoration is disabled so it can never open before this.
-            if self.immersiveOpen {
-                self.openWindow(id: ImmersiveWindowView.windowID)
+            guard await self.vm.runStartupOnce({ await self.performStartup() }) else {
+                // Reopened: the page, sort and scroll position are still in the
+                // model. Only pick up what changed while the window was closed.
+                await self.vm.loadCurrentDestination()
+                self.prewarmExpandedNowPlaying()
+                return
             }
-            await self.vm.refreshRoots()
-            await self.vm.loadCurrentDestination()
-            self.prewarmExpandedNowPlaying()
-            await self.vm.triggerStartupScanIfNeeded(userDefaults: self.startupScanDefaults)
-            await self.vm.startOrStopWatcher()
         }
         .onDisappear {
             Task { await self.vm.saveUIState() }
@@ -229,6 +210,44 @@ public struct BocanRootView: View {
             }
             return true
         }
+    }
+
+    /// The one banner a launch may show, crash recovery first.
+    @ViewBuilder
+    private var launchBanner: some View {
+        if self.didCrashPreviously {
+            CrashRecoveryBanner()
+        } else if !self.diagnosticsConsentAsked, self.libraryHasContent {
+            DiagnosticsConsentBanner()
+        }
+    }
+
+    /// The launch sequence: restore the saved page, load it, then look for
+    /// changes on disk. Once per launch, not per window.
+    private func performStartup() async {
+        // Load the playlist sidebar BEFORE restoring UI state so that a
+        // saved .folder destination doesn't briefly show "Folder Not Found"
+        // while playlistSidebar.nodes is still empty. Per-phase timing comes
+        // from Telemetry.timer signposts inside the called methods.
+        await self.vm.playlistSidebar.reload()
+        // Bootstrap Subsonic clients before restoring navigation state.
+        // This ensures that any persisted Subsonic destination (e.g.
+        // .subsonicSongs) can load immediately without racing against the
+        // background hydration task that calls reloadClients() in BocanApp.
+        await self.vm.bootstrapSubsonic()
+        await self.vm.restoreUIState()
+        self.windowMode.restoreIfNeeded()
+        // Immersive Mode left open last time reopens after bootstrap
+        // (ADR-089), the same point the mini player restores; its scene
+        // restoration is disabled so it can never open before this.
+        if self.immersiveOpen {
+            self.openWindow(id: ImmersiveWindowView.windowID)
+        }
+        await self.vm.refreshRoots()
+        await self.vm.loadCurrentDestination()
+        self.prewarmExpandedNowPlaying()
+        await self.vm.triggerStartupScanIfNeeded(userDefaults: self.startupScanDefaults)
+        await self.vm.startOrStopWatcher()
     }
 
     public var body: some View {

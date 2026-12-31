@@ -18,17 +18,26 @@ import SwiftUI
 /// }
 /// ```
 public struct LoadingState: View {
+    /// How long a page may take before it admits to loading. Most pages are
+    /// ready sooner, and a spinner that shows for a few frames reads as a blink.
+    static let browseRevealDelay: Duration = .milliseconds(300)
+
     private let title: String
     private let message: String?
+    private let revealDelay: Duration
 
+    @State private var isRevealed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         title: String? = nil,
-        message: String? = nil
+        message: String? = nil,
+        revealDelay: Duration = .zero
     ) {
         self.title = title ?? L10n.string("Loading…")
         self.message = message
+        self.revealDelay = revealDelay
+        self._isRevealed = State(initialValue: revealDelay == .zero)
     }
 
     public var body: some View {
@@ -61,6 +70,16 @@ public struct LoadingState: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
+        .opacity(self.isRevealed ? 1 : 0)
+        .task {
+            guard !self.isRevealed else { return }
+            do {
+                try await Task.sleep(for: self.revealDelay)
+                self.isRevealed = true
+            } catch {
+                // Cancelled: the page arrived first, so nothing is revealed.
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(self.message.map { "\(self.title). \($0)" } ?? self.title)
         .accessibilityValue(L10n.string("Loading"))

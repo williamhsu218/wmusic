@@ -59,6 +59,9 @@ public final class ArtistsViewModel: ObservableObject {
     /// refilters from here so toggling the scope needs no refetch.
     private var baseArtists: [Artist] = []
 
+    /// What ``artists`` holds; see `AlbumsViewModel.contents`.
+    private var contents = CollectionContents.nothing
+
     private let repository: ArtistRepository
     /// Backs the grid mode's cover-art mosaics (album covers grouped by
     /// album-artist). Only read in ``load()``.
@@ -127,6 +130,7 @@ public final class ArtistsViewModel: ObservableObject {
             self.albumArtistIDs = await albumArtistIDsFetch
             self.baseArtists = fetched
             self.artists = self.sortedArtists(self.visibleArtists(fetched))
+            self.contents = .all
             self.log.debug("artists.load.end", ["count": self.artists.count])
         } catch {
             self.log.error("artists.load.failed", ["error": String(reflecting: error)])
@@ -138,6 +142,15 @@ public final class ArtistsViewModel: ObservableObject {
     public func setArtists(_ items: [Artist]) {
         self.baseArtists = items
         self.artists = self.sortedArtists(self.visibleArtists(items))
+        self.contents = .other
+    }
+
+    /// Empties the list unless it already holds what the page about to open
+    /// will show; see `AlbumsViewModel.clear(unlessHolding:)`.
+    func clear(unlessHolding wanted: CollectionContents) {
+        guard self.contents != wanted, !self.artists.isEmpty else { return }
+        self.artists = []
+        self.contents = .nothing
     }
 
     /// FTS search: replaces the visible list with artists matching `query`.
@@ -147,6 +160,7 @@ public final class ArtistsViewModel: ObservableObject {
             let matches = try await self.repository.search(query: query)
             self.baseArtists = matches
             self.artists = self.sortedArtists(self.visibleArtists(matches))
+            self.contents = .search(query)
         } catch {
             self.log.error("artists.search.failed", ["error": String(reflecting: error)])
         }

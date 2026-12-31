@@ -58,7 +58,8 @@ struct PodcastsGridView: View {
             .padding(Theme.albumGridSpacing)
         }
         .scrollPosition(self.$scrollPosition)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, newY in
+        // The inset makes this the offset `scrollTo(y:)` takes; see `AlbumsGridView`.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, newY in
             self.liveScrollOffset = newY
         }
         .onChange(of: self.vm.selectedShowID) { _, newID in
@@ -70,10 +71,16 @@ struct PodcastsGridView: View {
                 Task { await self.library.selectDestination(.podcastShow(id)) }
             }
         }
-        // Restore the saved offset when the grid (re)appears or the list reloads,
-        // so returning from a show lands where the user left off (#349).
+        // Restore the saved offset when the grid (re)appears and save it on the
+        // way out, so returning from a show or reopening the window lands where
+        // the user left off (#349). A feed refresh leaves the grid where it is.
         .onAppear { self.restoreScrollOffset() }
-        .onChange(of: self.vm.subscribed.map(\.feedURL)) { _, _ in self.restoreScrollOffset() }
+        .modifier(GridScrollRestore(
+            position: self.$scrollPosition,
+            savedOffset: self.vm.gridScrollOffset,
+            currentOffset: self.$liveScrollOffset
+        ))
+        .onDisappear { self.vm.gridScrollOffset = Double(self.liveScrollOffset) }
         .sheet(item: self.$settingsTarget) { target in
             PodcastShowSettingsView(podcast: target.podcast, vm: self.vm)
         }

@@ -41,6 +41,9 @@ struct HistoryTable: NSViewRepresentable {
     let hasMore: Bool
     let isLoading: Bool
     let actions: HistoryTableActions
+    /// Where this list was left, so a rebuilt table reopens there.
+    var scrollMemory: ListScrollMemory?
+    var scrollKey = ListScrollMemory.Key(destination: .history)
 
     typealias NSViewType = NSScrollView
 
@@ -104,6 +107,14 @@ struct HistoryTable: NSViewRepresentable {
         return scrollView
     }
 
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: HistoryTableCoordinator) {
+        guard coordinator.hasRestoredScroll, let tableView = coordinator.tableView,
+              let position = ListScrollMemory.Position(of: tableView, rowID: { index in
+                  coordinator.dataSource?.itemIdentifier(forRow: index).map(AnyHashable.init)
+              }) else { return }
+        coordinator.parent.scrollMemory?.save(position, for: coordinator.parent.scrollKey)
+    }
+
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
@@ -147,6 +158,13 @@ struct HistoryTable: NSViewRepresentable {
             coordinator.applied.ids = ordered
         }
         coordinator.applied.rowsVersion = self.rowsVersion
+
+        if !coordinator.hasRestoredScroll, !coordinator.rows.isEmpty, let tableView = coordinator.tableView {
+            coordinator.hasRestoredScroll = true
+            self.scrollMemory?.position(for: self.scrollKey)?.apply(to: tableView) { row in
+                (row.base as? PlayHistoryRow.Key).flatMap { dataSource.row(forItemIdentifier: $0) }
+            }
+        }
     }
 
     // MARK: Reconfigure

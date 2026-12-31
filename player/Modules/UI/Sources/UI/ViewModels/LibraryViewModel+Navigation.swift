@@ -6,6 +6,11 @@ import Persistence
 
 extension LibraryViewModel {
     func loadDestination(_ destination: SidebarDestination) async {
+        defer {
+            if self.isAwaitingFirstLoad {
+                self.isAwaitingFirstLoad = false
+            }
+        }
         let query = self.searchQuery.trimmingCharacters(in: .whitespaces)
         switch destination {
         case .songs:
@@ -214,6 +219,42 @@ extension LibraryViewModel {
         await self.selectDestination(.album(albumID))
         self.tracks.selection = [trackID]
         self.tracks.requestScroll(to: trackID)
+    }
+
+    // MARK: - Refreshing
+
+    /// Refreshes Albums and Artists, then the page on screen.
+    ///
+    /// The page on screen loads its own model, so that one is not loaded here as
+    /// well: the extra pass would put the whole library into a filtered page for
+    /// a moment. A searched Artists page is the exception, because the search
+    /// reads the song counts that only a full load refreshes.
+    func reloadCollectionsAndCurrentPage() async {
+        let query = self.searchQuery.trimmingCharacters(in: .whitespaces)
+        if self.selectedDestination != .albums {
+            await self.albums.load()
+        }
+        if self.selectedDestination != .artists || !query.isEmpty {
+            await self.artists.load()
+        }
+        await self.loadCurrentDestination()
+    }
+
+    /// Drops albums or artists left by another page or search before
+    /// `destination` appears. What it already holds stays, so going back to
+    /// Albums shows them at once.
+    func clearCollectionLeftovers(before destination: SidebarDestination) {
+        let query = self.searchQuery.trimmingCharacters(in: .whitespaces)
+        switch destination {
+        case .albums:
+            self.albums.clear(unlessHolding: .page(query: query))
+
+        case .artists:
+            self.artists.clear(unlessHolding: .page(query: query))
+
+        default:
+            break
+        }
     }
 
     // MARK: - Destination helpers

@@ -32,6 +32,15 @@ struct RestoredSortChainTests {
         #expect(self.keys(vm) == ["artistName", "albumName", "discNumber", "trackNumber"])
     }
 
+    @Test("the default order is the order a restored Artist sort gives, discs included")
+    func defaultMatchesRestored() async throws {
+        let vm = try await self.makeVM()
+        let initial = self.keys(vm)
+        vm.setSort(column: .artist, ascending: true)
+        #expect(initial == self.keys(vm), "a relaunch would reorder multi-disc albums")
+        #expect(initial.contains("discNumber"))
+    }
+
     @Test("restoring Album gives its own chain, artist before disc and track")
     func restoringAlbumComposes() async throws {
         let vm = try await self.makeVM()

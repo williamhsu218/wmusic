@@ -54,6 +54,20 @@ struct PlaylistDetailViewModelTests {
         #expect(seed.vm.totalDuration == 480)
     }
 
+    @Test("a playlist is not called empty before it has loaded, nor shown with another's songs")
+    func loadedState() async throws {
+        let seed = try await self.seed()
+        #expect(!seed.vm.hasLoaded)
+        await seed.vm.load(playlistID: seed.playlistID)
+        #expect(seed.vm.hasLoaded)
+        #expect(seed.vm.tracks.count == 4)
+
+        let empty = try await seed.service.create(name: "Empty")
+        try await seed.vm.load(playlistID: #require(empty.id))
+        #expect(seed.vm.hasLoaded)
+        #expect(seed.vm.tracks.isEmpty)
+    }
+
     @Test("move reorders optimistically and persists")
     func move() async throws {
         let seed = try await self.seed()

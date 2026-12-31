@@ -15,6 +15,9 @@ public final class PlaylistDetailViewModel: ObservableObject {
     @Published public private(set) var playlist: Playlist?
     @Published public private(set) var tracks: [Track] = []
     @Published public private(set) var isLoading = false
+    /// `false` until a load has finished: an empty `tracks` before that means
+    /// "not read yet", not an empty playlist.
+    @Published public private(set) var hasLoaded = false
     @Published public var selection: Set<Track.ID> = []
     @Published public var lastError: String?
     /// Auto-generated 2×2 mosaic of the first four distinct album covers.
@@ -55,6 +58,12 @@ public final class PlaylistDetailViewModel: ObservableObject {
     // MARK: - Public API
 
     public func load(playlistID: Int64) async {
+        if self.loadedID != playlistID {
+            // Another playlist: its songs must not stay up while this one
+            // loads, now that the list is shown whenever it has songs.
+            self.tracks = []
+            self.hasLoaded = false
+        }
         self.loadedID = playlistID
         self.isLoading = true
         do {
@@ -65,6 +74,7 @@ public final class PlaylistDetailViewModel: ObservableObject {
             self.lastError = L10n.string("Could not load playlist.")
         }
         self.isLoading = false
+        self.hasLoaded = true
         self.scheduleMosaicCompute()
     }
 

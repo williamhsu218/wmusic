@@ -96,6 +96,26 @@ When writing an E2E check for a context menu, wait on an item only that menu has
 
 **Canonical file:** `Modules/UI/Sources/UI/Browse/AlbumsGridView.swift`, regression tests in `UITests/Surfaces/BrowseSurfaceTests.swift`
 
+### Closing the main window destroys the views, not the view models
+
+**Problem:** state that has to survive closing the window, or changing page, is kept in a view, an `NSViewRepresentable` coordinator or a `.task`. It works until the window is reopened. Then the list jumps to the playing song or to the top, and the launch sequence runs a second time over the live state.
+
+**Rule:** keep it on the view model. Scroll positions go in `LibraryViewModel.scrollMemory`, one-shot requests are claimed through the view model (`claimScrollRequest`), and launch work runs through `runStartupOnce`. For a SwiftUI grid use `GridScrollRestore`, and for a `List` use `remembersScroll` plus `leadsScroll` on the rows. Test by closing and reopening the window, not only by switching page.
+
+**Why:** the `WindowGroup` drops its whole tree on close. A new coordinator compared the request counter with its own starting value and took an old request for a new one. SwiftUI adds three traps. `contentOffset` starts one toolbar inset above what `scrollTo(y:)` takes, so every round trip drifted by 52 points. A `ScrollPosition` set twice to the same offset is ignored, so a scroll dropped while the window is still laying out cannot simply be asked for again. A `List` on its way out is scrolled to the top while still in the window, so its offset has to be read a turn later.
+
+**Canonical file:** `Modules/UI/Sources/UI/Utility/ListScrollMemory.swift`, `Modules/UI/Sources/UI/Utility/GridScrollRestore.swift`, tests in `Modules/UI/Tests/UITests/ListScrollMemoryTests.swift` and `Modules/UI/Tests/UITests/WindowReopenTests.swift`
+
+### Nothing goes above the split view in the main window
+
+**Problem:** a banner placed over `NavigationSplitView` covers the first sidebar rows and the table header, or leaves the header blurred.
+
+**Rule:** put window-wide rows below the split view, above the playback strip.
+
+**Why:** the split view's columns ignore a `.safeAreaInset(edge: .top)` set outside it, so the content stays where it was, underneath. A plain row above it does push the columns down, but the toolbar's blur still covers one toolbar height of the table (macOS 27).
+
+**Canonical file:** `Modules/UI/Sources/UI/AppRoot/RootView.swift`
+
 ### `Podcast` and `PodcastEpisode` are ambiguous in the UI module
 
 **Problem:** an honest "ambiguous for type lookup" error, followed by a misleading one: `Value of type 'PodcastRepository' has no member 'fetchByFeedURLIgnoringScheme'`. That member does exist, and there is only one `PodcastRepository`.

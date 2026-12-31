@@ -22,6 +22,8 @@ public struct GenresView: View {
     /// until the user opts in (ADR-073). String-backed so the "View as" menu's
     /// writes reliably redraw this listing (ADR-074).
     @CollectionViewModeStorage("genres.viewMode") private var viewMode
+    /// Follows the list so it can reopen where it was left.
+    @State private var scrollTracker = ListScrollTracker()
 
     public init(library: LibraryViewModel, searchQuery: String) {
         self.library = library
@@ -38,7 +40,7 @@ public struct GenresView: View {
     public var body: some View {
         Group {
             if self.isLoading {
-                LoadingState()
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if self.genres.isEmpty {
                 EmptyState(
@@ -127,16 +129,21 @@ public struct GenresView: View {
     private var genreList: some View {
         ScrollViewReader { proxy in
             self.genreListContent
-                // Re-center the last-visited genre when the list (re)appears, so
-                // returning from a genre lands where the user left off (#349).
+                // The tracker puts the list back exactly where it was; the
+                // last-visited genre is centred only when nothing is saved.
                 .onAppear { self.restoreScrollPosition(proxy) }
-                .onChange(of: self.genres) { _, _ in self.restoreScrollPosition(proxy) }
+                .remembersScroll(self.scrollTracker, in: self.library.scrollMemory, as: self.scrollKey)
         }
     }
 
-    /// Scrolls the last-visited genre back to the centre of the list.
+    private var scrollKey: ListScrollMemory.Key {
+        .init(destination: .genres, query: self.searchQuery)
+    }
+
+    /// Centres the last-visited genre when this list has no saved place.
     private func restoreScrollPosition(_ proxy: ScrollViewProxy) {
-        guard let genre = self.library.lastVisitedGenre else { return }
+        guard self.library.scrollMemory.position(for: self.scrollKey) == nil,
+              let genre = self.library.lastVisitedGenre else { return }
         proxy.scrollTo(genre, anchor: .center)
     }
 
@@ -144,6 +151,7 @@ public struct GenresView: View {
         List(self.visibleGenres, id: \.self) { genre in
             CollectionListRow(name: genre, symbol: "tag.fill", songCount: self.trackCounts[genre])
                 .contentShape(Rectangle())
+                .leadsScroll(self.scrollTracker, isFirst: genre == self.visibleGenres.first)
                 .onTapGesture {
                     // Snapshot the visited genre so the list scrolls it back into
                     // view when it's rebuilt on the way back (#349).

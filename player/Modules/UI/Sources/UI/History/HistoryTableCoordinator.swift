@@ -18,6 +18,8 @@ final class HistoryTableCoordinator: NSObject, NSTableViewDelegate, NSMenuDelega
     /// the table's own order (#455).
     var applied = HistoryTableUpdatePlan.Applied()
     var hasAppliedInitialSnapshot = false
+    /// Set once this table has been put back where the list was left.
+    var hasRestoredScroll = false
     /// The Played column's direction. The rows arrive newest first, which is
     /// descending; a header click flips it.
     var sortAscending = false

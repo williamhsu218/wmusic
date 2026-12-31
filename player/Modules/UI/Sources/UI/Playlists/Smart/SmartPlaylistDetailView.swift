@@ -24,8 +24,9 @@ public struct SmartPlaylistDetailView: View {
             self.header
             Divider()
 
-            if self.vm.isLoading {
-                LoadingState()
+            // Songs first, loading second, as in `TracksView`.
+            if self.vm.tracks.isEmpty, self.vm.isLoading || !self.vm.hasLoaded {
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if self.vm.tracks.isEmpty {
                 EmptyState(

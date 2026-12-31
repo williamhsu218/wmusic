@@ -17,9 +17,7 @@ extension LibraryViewModel {
         do {
             let summary = try await scanner.repairGarbledTags()
             if summary.repaired > 0 {
-                await self.albums.load()
-                await self.artists.load()
-                await self.loadCurrentDestination()
+                await self.reloadCollectionsAndCurrentPage()
             }
             self.showToast(ToastMessage(text: Self.garbledTagsMessage(summary), kind: summary.repaired > 0 ? .success : .info))
         } catch {

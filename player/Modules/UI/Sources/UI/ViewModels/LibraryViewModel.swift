@@ -181,7 +181,19 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
         self.backStack.last?.destination
     }
 
+    // MARK: - Startup
+
+    /// `true` until some page has loaded once. Before that an empty list means
+    /// "not read yet", so `ContentPane` waits instead of saying "No Songs".
+    @Published public internal(set) var isAwaitingFirstLoad = true
+
+    /// The launch sequence, run once per launch; see `runStartupOnce(_:)`.
+    var startupTask: Task<Void, Never>?
+
     // MARK: - Scroll restoration
+
+    /// Where each list was left; see ``ListScrollMemory``.
+    public let scrollMemory = ListScrollMemory()
 
     /// Vertical scroll offset of an artist's album strip, keyed by artist id,
     /// snapshotted when opening one of that artist's albums so `ArtistDetailView`
@@ -1162,6 +1174,7 @@ public final class LibraryViewModel: ObservableObject { // swiftlint:disable:thi
         // the table stays mounted while rows exist, which is what keeps a
         // refresh in place (#543).
         if isMove {
+            self.clearCollectionLeftovers(before: destination)
             self.tracks.clearRows()
         }
         await self.loadDestination(destination)

@@ -181,6 +181,9 @@ public struct AlbumsGridView: View {
     /// Live vertical scroll offset, updated continuously; snapshotted into the
     /// view model when navigating into an album so it survives the grid rebuild.
     @State private var liveScrollOffset: CGFloat = 0
+    /// A cleared search still owes the grid its pre-search place, until the
+    /// full gallery is back and the grid has reached it.
+    @State private var awaitsSearchRestore = false
     /// Scales the minimum album cell width proportionally to the user's text size setting.
     @ScaledMetric(relativeTo: .body) private var scaledAlbumMinWidth = Theme.albumGridMinWidth
 
@@ -199,10 +202,15 @@ public struct AlbumsGridView: View {
 
     public var body: some View {
         Group {
-            if self.vm.isLoading {
-                LoadingState()
+            // Albums first, loading second, as in `TracksView`: a refresh with
+            // albums on screen must not swap the grid for a spinner, which
+            // blinked the page and lost the user's place.
+            if !self.vm.albums.isEmpty {
+                self.albumGrid
+            } else if self.vm.isLoading {
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if self.vm.albums.isEmpty {
+            } else {
                 let activeQuery = self.library.searchQuery.trimmingCharacters(in: .whitespaces)
                 if !activeQuery.isEmpty {
                     EmptyState(
@@ -220,8 +228,6 @@ public struct AlbumsGridView: View {
                         Task { await self.library.addFolderByPicker() }
                     }
                 }
-            } else {
-                self.albumGrid
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -256,6 +262,10 @@ public struct AlbumsGridView: View {
         } else if wasActive, !isActive {
             self.vm.gridScrollOffset = self.vm.preSearchScrollOffset ?? 0
             self.vm.preSearchScrollOffset = nil
+            self.awaitsSearchRestore = true
+        } else if isActive {
+            // Refining the search is a new set of results, read from the top.
+            self.scrollPosition.scrollTo(edge: .top)
         }
     }
 
@@ -330,7 +340,10 @@ public struct AlbumsGridView: View {
             }
             .scrollPosition(self.$scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) {
-                $0.contentOffset.y
+                // `scrollTo(y:)` counts from the content's top edge, but
+                // `contentOffset` starts a toolbar's height above it. Without
+                // the inset every round trip moved the grid up by that much.
+                $0.contentOffset.y + $0.contentInsets.top
             } action: { _, newY in
                 self.liveScrollOffset = newY
             }
@@ -375,12 +388,21 @@ public struct AlbumsGridView: View {
                 }
             }
             // Restore the saved offset when the grid (re)appears. .scrollPosition
-            // applies it once the content has laid out, so it survives the reload
-            // on the way back; also re-apply when the list reloads — unless the
-            // reload is filtered results, which read from the top (#399).
+            // applies it once the content has laid out. Leaving saves it, which
+            // also covers the window closing. A reload keeps the grid mounted,
+            // so it only moves to finish a cleared search (#399); restoring on
+            // every reload threw the user back to the last album they opened.
             .onAppear { self.restoreScrollOffset() }
+            .modifier(GridScrollRestore(
+                position: self.$scrollPosition,
+                savedOffset: self.vm.gridScrollOffset,
+                currentOffset: self.$liveScrollOffset
+            ))
+            .onDisappear { self.vm.gridScrollOffset = Double(self.liveScrollOffset) }
             .onChange(of: self.vm.albums.map(\.id)) { _, _ in
                 guard self.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                guard self.awaitsSearchRestore else { return }
+                self.awaitsSearchRestore = false
                 self.restoreScrollOffset()
             }
         }
@@ -388,7 +410,10 @@ public struct AlbumsGridView: View {
 
     /// Restores the album grid to its saved scroll offset (#349).
     private func restoreScrollOffset() {
-        guard self.vm.gridScrollOffset > 0 else { return }
+        guard self.vm.gridScrollOffset > 0 else {
+            self.scrollPosition.scrollTo(edge: .top)
+            return
+        }
         self.scrollPosition.scrollTo(y: CGFloat(self.vm.gridScrollOffset))
     }
 

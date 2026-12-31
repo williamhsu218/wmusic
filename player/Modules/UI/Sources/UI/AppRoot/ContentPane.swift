@@ -28,7 +28,7 @@ public struct ContentPane: View {
     }
 
     public var body: some View {
-        self.destinationContent
+        self.pageContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if self.vm.isInitialScan {
@@ -63,6 +63,17 @@ public struct ContentPane: View {
                 }
             }
             .environment(\.subsonicAnnotationCoordinator, self.vm.subsonicAnnotations)
+    }
+
+    /// The page, once there is one. Launch opens the window before the saved
+    /// page is known or loaded, and an unread library is not an empty one.
+    @ViewBuilder
+    private var pageContent: some View {
+        if self.vm.isAwaitingFirstLoad {
+            LoadingState(revealDelay: LoadingState.browseRevealDelay)
+        } else {
+            self.destinationContent
+        }
     }
 
     @ViewBuilder

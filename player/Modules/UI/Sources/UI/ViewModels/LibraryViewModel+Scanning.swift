@@ -99,9 +99,7 @@ public extension LibraryViewModel {
             // Albums/Artists are separate models; tracks are reloaded for the
             // active destination via loadCurrentDestination() so a scoped
             // detail view isn't clobbered with the full library.
-            await self.albums.load()
-            await self.artists.load()
-            await self.loadCurrentDestination()
+            await self.reloadCollectionsAndCurrentPage()
         } catch {
             self.log.error("library.removeRoot.failed", ["error": String(reflecting: error)])
         }
@@ -148,9 +146,7 @@ public extension LibraryViewModel {
             // the active destination only. A bare tracks.load() here would dump
             // the full library into the shared tracks model and clobber a
             // playlist/album/folder detail view that owns its own content.
-            await self.albums.load()
-            await self.artists.load()
-            await self.loadCurrentDestination()
+            await self.reloadCollectionsAndCurrentPage()
             await self.refreshRoots()
         }
     }
@@ -431,19 +427,15 @@ public extension LibraryViewModel {
                 // spinner and rebuilt it -- a visible "vanish then reappear"
                 // flash for no benefit.
                 if changed {
-                    // Refresh the Albums/Artists backing models so navigating to
-                    // them after a background scan shows fresh data. They are
-                    // separate from the shared `tracks` model, so reloading them
-                    // never disturbs whatever view is on screen.
-                    await self.albums.load()
-                    await self.artists.load()
                     // A song just added may be one the Last.fm import already
                     // knew: link its past listens now, so History shows them
                     // without a trip to Match Again (ADR-094 slice 3).
                     if summary.inserted > 0 {
                         await self.rematchImportedListensAfterScan()
                     }
-                    // Reload tracks for the ACTIVE destination only. Calling
+                    // Refresh the Albums/Artists backing models so navigating to
+                    // them after a background scan shows fresh data, and reload
+                    // tracks for the ACTIVE destination only. Calling
                     // tracks.load() unconditionally loaded the full library into
                     // the shared tracks model even when a playlist/album/folder
                     // detail view (which owns its own scoped content via
@@ -451,7 +443,7 @@ public extension LibraryViewModel {
                     // with the entire song list. loadCurrentDestination() reloads
                     // Songs/Album/Artist/etc and leaves self-loading detail views
                     // (playlist/smart playlist/folder) untouched.
-                    await self.loadCurrentDestination()
+                    await self.reloadCollectionsAndCurrentPage()
                 }
                 await self.refreshRoots()
                 // Clear the initial-scan overlay AFTER tracks are loaded so the

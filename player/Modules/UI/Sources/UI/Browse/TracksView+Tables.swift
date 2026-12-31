@@ -20,7 +20,8 @@ extension TracksView {
             onMove: self.effectiveOnMove,
             onScroll: self.onScroll,
             isPlaying: self.nowPlaying.isPlaying,
-            onDropFiles: self.receiveDroppedFiles
+            onDropFiles: self.receiveDroppedFiles,
+            scrollLink: self.scrollLink
         )
     }
 
@@ -40,7 +41,17 @@ extension TracksView {
             onMove: self.effectiveOnMove,
             onScroll: self.onScroll,
             isPlaying: self.nowPlaying.isPlaying,
-            onDropFiles: self.receiveDroppedFiles
+            onDropFiles: self.receiveDroppedFiles,
+            scrollLink: self.scrollLink
+        )
+    }
+
+    /// The place this list was left at, keyed by page and search.
+    private var scrollLink: TrackTableScrollLink {
+        TrackTableScrollLink(
+            memory: self.library.scrollMemory,
+            key: .init(destination: self.library.selectedDestination, query: self.library.searchQuery),
+            claimRequest: self.vm.claimScrollRequest
         )
     }
 

@@ -29,10 +29,15 @@ public struct HistoryView: View {
                     rowsVersion: self.vm.rowsVersion,
                     hasMore: self.vm.hasMore,
                     isLoading: self.vm.isLoading,
-                    actions: self.actions
+                    actions: self.actions,
+                    scrollMemory: self.library.scrollMemory,
+                    scrollKey: .init(
+                        destination: .history,
+                        query: "\(self.vm.sourceFilter.rawValue) \(self.vm.debouncedQuery)"
+                    )
                 )
             } else if self.vm.isLoading || !self.vm.hasLoaded {
-                LoadingState()
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !self.vm.debouncedQuery.isEmpty {
                 EmptyState(

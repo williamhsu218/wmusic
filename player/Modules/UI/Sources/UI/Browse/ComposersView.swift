@@ -22,6 +22,8 @@ public struct ComposersView: View {
     /// until the user opts in (ADR-073). String-backed so the "View as" menu's
     /// writes reliably redraw this listing (ADR-074).
     @CollectionViewModeStorage("composers.viewMode") private var viewMode
+    /// Follows the list so it can reopen where it was left.
+    @State private var scrollTracker = ListScrollTracker()
 
     public init(library: LibraryViewModel, searchQuery: String) {
         self.library = library
@@ -38,7 +40,7 @@ public struct ComposersView: View {
     public var body: some View {
         Group {
             if self.isLoading {
-                LoadingState()
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if self.composers.isEmpty {
                 EmptyState(
@@ -127,16 +129,21 @@ public struct ComposersView: View {
     private var composerList: some View {
         ScrollViewReader { proxy in
             self.composerListContent
-                // Re-center the last-visited composer when the list (re)appears,
-                // so returning from a composer lands where the user left off (#349).
+                // The tracker puts the list back exactly where it was; the
+                // last-visited composer is centred only when nothing is saved.
                 .onAppear { self.restoreScrollPosition(proxy) }
-                .onChange(of: self.composers) { _, _ in self.restoreScrollPosition(proxy) }
+                .remembersScroll(self.scrollTracker, in: self.library.scrollMemory, as: self.scrollKey)
         }
     }
 
-    /// Scrolls the last-visited composer back to the centre of the list.
+    private var scrollKey: ListScrollMemory.Key {
+        .init(destination: .composers, query: self.searchQuery)
+    }
+
+    /// Centres the last-visited composer when this list has no saved place.
     private func restoreScrollPosition(_ proxy: ScrollViewProxy) {
-        guard let composer = self.library.lastVisitedComposer else { return }
+        guard self.library.scrollMemory.position(for: self.scrollKey) == nil,
+              let composer = self.library.lastVisitedComposer else { return }
         proxy.scrollTo(composer, anchor: .center)
     }
 
@@ -144,6 +151,7 @@ public struct ComposersView: View {
         List(self.visibleComposers, id: \.self) { composer in
             CollectionListRow(name: composer, symbol: "music.note.list", songCount: self.trackCounts[composer])
                 .contentShape(Rectangle())
+                .leadsScroll(self.scrollTracker, isFirst: composer == self.visibleComposers.first)
                 .onTapGesture {
                     // Snapshot the visited composer so the list scrolls it back
                     // into view when it's rebuilt on the way back (#349).

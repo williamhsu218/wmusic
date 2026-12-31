@@ -5,7 +5,7 @@ import SwiftUI
 /// Non-modal banner shown at launch when the previous session ended abnormally
 /// (crash or force-quit).
 ///
-/// Displayed as a `.safeAreaInset(edge: .top)` overlay in `BocanRootView` so
+/// Displayed as a row above the playback strip in `BocanRootView` so
 /// it never grabs keyboard focus, never triggers an NSAlert run-loop spin, and
 /// therefore cannot cause an audio pop.
 ///
@@ -60,7 +60,7 @@ struct CrashRecoveryBanner: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             Divider()
         }
         .accessibilityElement(children: .contain)

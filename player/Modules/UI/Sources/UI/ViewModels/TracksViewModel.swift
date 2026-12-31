@@ -63,6 +63,10 @@ public final class TracksViewModel {
     /// The track a pending scroll request targets; `nil` means now-playing.
     public internal(set) var scrollTargetTrackID: Int64?
 
+    /// The last request a table carried out; see `claimScrollRequest(_:)`. Not
+    /// observed: it is written during a table update.
+    @ObservationIgnored var claimedScrollRequest = 0
+
     // MARK: - Computed back-compat accessors
 
     /// The raw tracks in display order, for call sites that don't need the decorated rows.
@@ -90,13 +94,15 @@ public final class TracksViewModel {
 
     // MARK: - Default sort
 
-    /// Default sort: artist → album → track number, matching the natural
-    /// disc order a user expects when browsing the library.
-    public static let defaultSortOrder: [KeyPathComparator<TrackRow>] = [
-        KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: .forward),
-        KeyPathComparator(\TrackRow.albumName, comparator: .pinyin, order: .forward),
-        KeyPathComparator(\TrackRow.trackNumber, order: .forward),
-    ]
+    /// Default sort: artist, album, disc, track, the order a user expects when
+    /// browsing the library.
+    ///
+    /// Built by the same chain a restored or clicked Artist sort goes through.
+    /// Written out by hand it had no disc, so a restored default reordered every
+    /// multi-disc album and offered to clear a sort nobody had set.
+    public static let defaultSortOrder: [KeyPathComparator<TrackRow>] = chain(
+        for: KeyPathComparator(\TrackRow.artistName, comparator: .pinyin, order: .forward)
+    )
 
     // MARK: - Internal
 

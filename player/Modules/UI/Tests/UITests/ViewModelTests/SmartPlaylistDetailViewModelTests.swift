@@ -65,7 +65,9 @@ struct SmartPlaylistDetailViewModelTests {
     @Test("load populates title and tracks for a live smart playlist")
     func loadLive() async throws {
         let seed = try await self.seed(liveUpdate: true)
+        #expect(!seed.vm.hasLoaded)
         await seed.vm.load(playlistID: seed.playlistID)
+        #expect(!seed.vm.hasLoaded || !seed.vm.tracks.isEmpty, "no songs yet must not read as no matches")
 
         // Allow the observation stream to emit the initial value.
         // Task.yield() alone is insufficient — GRDB observation involves async
@@ -80,6 +82,7 @@ struct SmartPlaylistDetailViewModelTests {
 
         #expect(seed.vm.title == "Loved")
         #expect(seed.vm.tracks.count == seed.trackIDs.count)
+        #expect(seed.vm.hasLoaded)
         #expect(seed.vm.isLive)
         #expect(seed.vm.lastError == nil)
     }

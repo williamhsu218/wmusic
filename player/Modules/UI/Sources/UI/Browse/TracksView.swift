@@ -109,7 +109,7 @@ public struct TracksView: View {
             if !self.vm.rows.isEmpty {
                 self.trackTable
             } else if self.vm.isLoading {
-                LoadingState()
+                LoadingState(revealDelay: LoadingState.browseRevealDelay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let trimmedQuery = self.library.searchQuery.trimmingCharacters(in: .whitespaces)

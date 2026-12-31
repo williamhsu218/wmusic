@@ -30,6 +30,9 @@ public final class AlbumsViewModel: ObservableObject {
     /// Maps album ID → non-disabled track count, loaded alongside albums.
     @Published public private(set) var trackCounts: [Int64: Int] = [:]
 
+    /// What ``albums`` holds, so a page never opens on another page's albums.
+    private var contents = CollectionContents.nothing
+
     /// Current grid sort order. Owned here (not via `@AppStorage` in the view)
     /// because album loading is navigation-driven on the view model, so the
     /// persisted preference must be known at load time to sort the first result
@@ -90,6 +93,7 @@ public final class AlbumsViewModel: ObservableObject {
             self.artistNames = artistNames
             self.trackCounts = trackCounts
             self.albums = self.sortedAlbums(albums)
+            self.contents = .all
             self.log.debug("albums.load.end", ["count": self.albums.count])
         } catch {
             self.log.error("albums.load.failed", ["error": String(reflecting: error)])
@@ -108,6 +112,7 @@ public final class AlbumsViewModel: ObservableObject {
             let artistNames = await artistNamesTask
             let trackCounts = await trackCountsTask
             self.albums = albums
+            self.contents = .other
             self.artistNames = artistNames
             self.trackCounts = trackCounts
         } catch {
@@ -167,6 +172,7 @@ public final class AlbumsViewModel: ObservableObject {
             self.artistNames = artistNames
             self.trackCounts = trackCounts
             self.albums = self.sortedAlbums(albums)
+            self.contents = .other
         } catch {
             self.log.error("albums.loadFiltered.failed", ["error": String(reflecting: error)])
         }
@@ -176,6 +182,17 @@ public final class AlbumsViewModel: ObservableObject {
     /// Replaces the album list with a pre-fetched result (search results).
     public func setAlbums(_ items: [Album]) {
         self.albums = self.sortedAlbums(items)
+        self.contents = .other
+    }
+
+    /// Empties the list unless it already holds what the page about to open
+    /// will show. The grid shows albums whenever there are any, loading or not,
+    /// so leftovers from an artist page or an old search would be on screen
+    /// until the load finished.
+    func clear(unlessHolding wanted: CollectionContents) {
+        guard self.contents != wanted, !self.albums.isEmpty else { return }
+        self.albums = []
+        self.contents = .nothing
     }
 
     /// Applies a mutation to a single album in the in-memory list without reloading
@@ -190,6 +207,7 @@ public final class AlbumsViewModel: ObservableObject {
         self.isLoading = true
         do {
             self.albums = try await self.sortedAlbums(self.repository.search(query: query))
+            self.contents = .search(query)
         } catch {
             self.log.error("albums.search.failed", ["error": String(reflecting: error)])
         }
@@ -233,6 +251,24 @@ public final class AlbumsViewModel: ObservableObject {
                 return lhs.title.pinyinCompare(rhs.title) == .orderedAscending
             }
         }
+    }
+}
+
+// MARK: - CollectionContents
+
+/// What an album or artist list was last filled with.
+enum CollectionContents: Equatable {
+    case nothing
+    /// The whole library.
+    case all
+    /// The matches for this search.
+    case search(String)
+    /// A subset some other page asked for.
+    case other
+
+    /// What a top-level page shows under `query`.
+    static func page(query: String) -> Self {
+        query.isEmpty ? .all : .search(query)
     }
 }
 

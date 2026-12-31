@@ -4,11 +4,13 @@ WMusic 是面向 macOS 本地曲库的 SwiftUI 播放器。`player/` 是从开�
 
 ## 下载
 
-源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.21 (25)**。
+源码仓库：[williamhsu218/wmusic](https://github.com/williamhsu218/wmusic)。安装包见 [GitHub Releases](https://github.com/williamhsu218/wmusic/releases/latest)，当前版本为 **1.0.22 (26)**。
 
-下载 `WMusic-1.0.21-macos-arm64.dmg`，打开后将 `WMusic.app` 拖入 Applications。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件、用户数据库或账号凭据，运行时无需安装 Homebrew。
+下载 `WMusic-1.0.22-macos-arm64.dmg`，打开后将 `WMusic.app` 拖入 Applications。更新前先正常退出旧应用，并保留旧应用与曲库备份；本工作区的更新继续使用下文的安装脚本维护唯一回滚。安装包不包含音乐文件、用户数据库或账号凭据，运行时无需安装 Homebrew。
 
-此预编译包要求 **Apple Silicon 和 macOS 27+**。主程序的构建目标为 macOS 15，随包音频库要求 macOS 27。应用及 DMG 使用 Apple Development 个人团队签名，**尚未经过 Apple 公证**。如果 macOS 阻止首次打开，可在确认下载来源后前往“系统设置 → 隐私与安全性”查看提示。其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [1.0.21 发布说明](docs/releases/v1.0.21.md)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
+从 1.0.22 起可以在应用内更新：在 WMusic 菜单选择 **Check for Updates…**，或在 About WMusic 窗口开启每天自动检查。1.0.21 及更早版本需要先手动安装一次新版。更新由 WMusic 自己的密钥签名，下载和安装前都会征求同意；工作方式与发布步骤见 [在线更新](docs/SPARKLE_UPDATES.md)。
+
+此预编译包要求 **Apple Silicon 和 macOS 27+**。主程序的构建目标为 macOS 15，随包音频库要求 macOS 27。应用及 DMG 使用 Apple Development 个人团队签名，**尚未经过 Apple 公证**。如果 macOS 阻止首次打开，可在确认下载来源后前往“系统设置 → 隐私与安全性”查看提示。其他 Mac 的首次打开与实际播放仍需对应机器验收。附件包含 SHA-256 校验值与构建信息。版本内容见 [1.0.22 发布说明](docs/releases/v1.0.22.md)，各版本的验证范围见 [VALIDATION.md](VALIDATION.md)。
 
 ## 本地开发
 
@@ -80,6 +82,8 @@ Sources 的 **Music Servers** 仍支持 Subsonic/OpenSubsonic 兼容音乐服务
 - `script/build_local_app.sh`：使用固定签名身份构建独立的本机应用。
 - `script/signing_policy.py`：配置签名身份、检查证书和更新身份连续性；不保存私钥。
 - `script/install_local_app.sh`：固定安装正式版并维护唯一应用与曲库回滚快照。
+- `script/package_dmg.py`：把验收过的候选打包为 DMG。
+- `script/make_appcast.py`：生成并签名应用内更新使用的 `appcast.xml`。
 - `script/check_publish_privacy.py`：检查源码、文档与 Git 历史中的网络地址。
 - `dist/`：本机构建候选的输出目录。
 - `.build-logs/`：构建日志、验收证据与 `install-backups/current-rollback/` 唯一回滚快照。

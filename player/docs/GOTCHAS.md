@@ -116,6 +116,16 @@ When writing an E2E check for a context menu, wait on an item only that menu has
 
 **Canonical file:** `Modules/UI/Sources/UI/AppRoot/RootView.swift`
 
+### No other window may appear before the main window
+
+**Problem:** the app launches with a dialog and nothing else. The main window never opens, the custom menus are missing and the library does not load. Seen with Sparkle, which asks about automatic checks on the second launch, so a first launch looks fine.
+
+**Rule:** start anything that can show a window by itself from `AppRootGate`'s task, after the bootstrap. Never from `BocanApp`'s `init` or a stored property.
+
+**Why:** SwiftUI opens the default `WindowGroup` window only if no window is showing yet. The bootstrap hangs off that window's content, so without it nothing else starts either.
+
+**Canonical file:** `App/Updates/UpdateController.swift`
+
 ### `Podcast` and `PodcastEpisode` are ambiguous in the UI module
 
 **Problem:** an honest "ambiguous for type lookup" error, followed by a misleading one: `Value of type 'PodcastRepository' has no member 'fetchByFeedURLIgnoringScheme'`. That member does exist, and there is only one `PodcastRepository`.

@@ -108,6 +108,10 @@ targets:
       - package: Subsonic
       - package: SyncServer
       - package: UI
+      # In-app updates. Only the app target links it; see
+      # App/Updates/UpdateController.swift and docs/SPARKLE_UPDATES.md in the
+      # workspace root.
+      - package: Sparkle
     preBuildScripts:
       - name: Copy and Index Help Book
         script: |
@@ -197,3 +201,6 @@ packages:
     path: Modules/SyncServer
   UI:
     path: Modules/UI
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.11.2

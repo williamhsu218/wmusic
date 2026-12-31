@@ -84,7 +84,7 @@ struct BocanCommands: Commands {
                 self.updateController.checkForUpdates()
             }
             .disabled(!self.updateController.canCheckForUpdates)
-            .help("Updates are unavailable in this local WMusic build.")
+            .help("Looks for a newer version of WMusic on GitHub.")
         }
 
         CommandGroup(replacing: .newItem) {

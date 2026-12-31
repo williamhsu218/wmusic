@@ -49,6 +49,15 @@ if [[ -n "${SIGNING_ENTITLEMENTS:-}" ]]; then
 else
     codesign -d --entitlements :- "$APP" > "$ENTITLEMENTS_FILE" 2>/dev/null
 fi
+# A source plist still holds Xcode's bundle identifier placeholder, which only
+# Xcode expands. codesign would sign it literally, and Sparkle's installer
+# could then never be reached from the sandbox.
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+sed -i '' "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$BUNDLE_ID/g" "$ENTITLEMENTS_FILE"
+if grep -q '\$(' "$ENTITLEMENTS_FILE"; then
+    echo "ERROR: unexpanded build setting in the entitlements" >&2
+    exit 1
+fi
 plutil -lint "$ENTITLEMENTS_FILE" >/dev/null
 
 # Temp file tracking which source owns each bundled dylib basename.
@@ -211,6 +220,19 @@ for f in "$FRAMEWORKS_DIR"/*.dylib; do
     echo "  sign  $(basename "$f")"
     codesign "${CS_ARGS[@]}" "$f"
 done
+
+# 1b. Sign Sparkle's helpers, then the framework around them. The order and the
+# preserved Downloader entitlements follow Sparkle's sandboxing guide; --deep
+# must not be used here.
+SPARKLE="$FRAMEWORKS_DIR/Sparkle.framework"
+if [[ -d "$SPARKLE" ]]; then
+    echo "  sign  Sparkle.framework"
+    codesign "${CS_ARGS[@]}" "$SPARKLE/Versions/B/XPCServices/Installer.xpc"
+    codesign "${CS_ARGS[@]}" --preserve-metadata=entitlements "$SPARKLE/Versions/B/XPCServices/Downloader.xpc"
+    codesign "${CS_ARGS[@]}" "$SPARKLE/Versions/B/Autoupdate"
+    codesign "${CS_ARGS[@]}" "$SPARKLE/Versions/B/Updater.app"
+    codesign "${CS_ARGS[@]}" "$SPARKLE"
+fi
 
 # 2. Sign the bundled fpcalc helper and its libraries as separate code objects.
 for f in "$APP/Contents/Resources/fpcalc" "$APP/Contents/Resources"/*.dylib; do

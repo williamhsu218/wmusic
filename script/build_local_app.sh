@@ -74,7 +74,7 @@ if ! (cd "$player_dir" && xcodebuild \
   DEVELOPMENT_TEAM= \
   ENABLE_HARDENED_RUNTIME=NO \
   build > "$build_log_dir/wmusic-release-xcodebuild.log" 2>&1); then
-  rg -n 'error:|BUILD FAILED|CodeSign' "$build_log_dir/wmusic-release-xcodebuild.log" | tail -30 >&2 || true
+  grep -nE 'error:|BUILD FAILED|CodeSign' "$build_log_dir/wmusic-release-xcodebuild.log" | tail -30 >&2 || true
   echo "Full build log: $build_log_dir/wmusic-release-xcodebuild.log" >&2
   exit 1
 fi
@@ -83,7 +83,8 @@ fi
   echo "Release build did not produce $built_app" >&2
   exit 1
 }
-if otool -L "$built_app/Contents/MacOS/WMusic" | rg -q 'WMusic\.debug\.dylib'; then
+linked_libraries="$(otool -L "$built_app/Contents/MacOS/WMusic")"
+if grep -q 'WMusic\.debug\.dylib' <<< "$linked_libraries"; then
   echo "Release app unexpectedly links the Debug dylib" >&2
   exit 1
 fi
@@ -130,6 +131,8 @@ for licence_spec in "${native_licence_specs[@]}"; do
   cp "$source_licence" "$native_licence_dir/$formula_name-$licence_name"
 done
 
+cp "$derived_data/SourcePackages/artifacts/sparkle/Sparkle/LICENSE" "$native_licence_dir/sparkle-LICENSE"
+
 echo "Embedding audio libraries and signing the independent app..."
 SIGNING_ENTITLEMENTS="$player_dir/Resources/Bocan.entitlements" \
 SIGNING_IDENTITY="$signing_identity" \
@@ -149,6 +152,24 @@ codesign -d --entitlements :- "$stage_app" > "$entitlements_file" 2>/dev/null
   exit 1
 }
 
+# In-app updates need all of this in place; a release without it could never
+# replace itself, and the only cure would be another manual install.
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$stage_app/Contents/Info.plist")"
+installer_services="$(/usr/libexec/PlistBuddy \
+  -c 'Print :com.apple.security.temporary-exception.mach-lookup.global-name' "$entitlements_file")"
+for service in spks spki; do
+  grep -q "^ *$bundle_id-$service\$" <<< "$installer_services" || {
+    echo "The signed app cannot reach Sparkle's installer: missing $bundle_id-$service" >&2
+    exit 1
+  }
+done
+for sparkle_part in XPCServices/Installer.xpc Autoupdate Updater.app; do
+  [[ -e "$stage_app/Contents/Frameworks/Sparkle.framework/Versions/B/$sparkle_part" ]] || {
+    echo "Sparkle is incomplete in the app: missing $sparkle_part" >&2
+    exit 1
+  }
+done
+
 while IFS= read -r -d '' binary; do
   [[ "$(file -b "$binary")" == *Mach-O* ]] || continue
   codesign --verify --strict "$binary"
@@ -160,7 +181,7 @@ while IFS= read -r -d '' binary; do
         exit 1
         ;;
     esac
-  done < <(otool -L "$binary" | awk 'NR>1 {print $1}')
+  done < <(otool -L "$binary" | awk '/^\t/ {print $1}') # universal files repeat the header line
   while IFS= read -r runpath; do
     case "$runpath" in
       /usr/lib/*|/System/*|@*) ;;

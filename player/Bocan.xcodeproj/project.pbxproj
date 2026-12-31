@@ -164,6 +164,7 @@
 		8FBEF85C870FFF27D18A910F /* PodcastsSidebarConventionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58885B33390C32555279B1C6 /* PodcastsSidebarConventionTests.swift */; };
 		905B83A145C60C115F496A91 /* Playback in Frameworks */ = {isa = PBXBuildFile; productRef = E05BB587A6FC66933F79D585 /* Playback */; };
 		93DB6B254FF06C7892311EAA /* GenresComposersScrollRestoreConventionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FC962EFCBEFE31DCE391766 /* GenresComposersScrollRestoreConventionTests.swift */; };
+		94BE1DE6EE31C9D7E5BEAB2F /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 4BD8C9A8D2F5753BB057397D /* Sparkle */; };
 		96A36682C5C69445F0658AA8 /* RecentScrobblesConventionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24DAA87753A2DF30A24F5C3 /* RecentScrobblesConventionTests.swift */; };
 		96B48CEB96CC567F7F79C574 /* LyricsViewModelOffsetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 098BB3C6E120AF87752F2F89 /* LyricsViewModelOffsetTests.swift */; };
 		976D432E1A15D52BEBF45D32 /* MenuCrawler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 895EDA1D2F5C04C7F4A666BB /* MenuCrawler.swift */; };
@@ -594,6 +595,7 @@
 				9B60DEC59F8E4D4A133B1CAF /* Subsonic in Frameworks */,
 				7F67B098FEA98614EA0DEBD4 /* SyncServer in Frameworks */,
 				D4370EDB9ACA992B6E0B2E7B /* UI in Frameworks */,
+				94BE1DE6EE31C9D7E5BEAB2F /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1144,6 +1146,7 @@
 				A785EA980EBAF6FB63114FE6 /* Subsonic */,
 				58C9E8133CBEE4B811E9598B /* SyncServer */,
 				D1ABAB928B628AE14B24A3B8 /* UI */,
+				4BD8C9A8D2F5753BB057397D /* Sparkle */,
 			);
 			productName = Bocan;
 			productReference = 0BA06444E0E71CD641790EEF /* Bocan.app */;
@@ -1216,6 +1219,7 @@
 			mainGroup = 5D04F17B59F05CEBF50A5476;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				989A8700FC0094AE2DD92144 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				88F22A7297DE63DC36E97CB5 /* XCLocalSwiftPackageReference "Modules/Acoustics" */,
 				A17D0542DA503F381C619312 /* XCLocalSwiftPackageReference "Modules/AudioEngine" */,
 				29FFCEC96A9AD74E175B26CD /* XCLocalSwiftPackageReference "Modules/Library" */,
@@ -1916,6 +1920,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		989A8700FC0094AE2DD92144 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		1F1B618974109388715D6BE6 /* Podcasts */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1928,6 +1943,11 @@
 		4471527EBD815A0F4817C396 /* Observability */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Observability;
+		};
+		4BD8C9A8D2F5753BB057397D /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 989A8700FC0094AE2DD92144 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 		4C4CFA157601C8EA52079F84 /* Persistence */ = {
 			isa = XCSwiftPackageProductDependency;

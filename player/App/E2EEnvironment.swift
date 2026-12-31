@@ -13,8 +13,8 @@ import Subsonic
 /// protection stops the test runner from writing inside this app's
 /// container, and the sandbox stops this app from reading anywhere else. So
 /// the harness passes `BOCAN_E2E_RUN=<id>` and the app builds its own
-/// fixture world under its container tmp (see `E2ESeeder`). Sparkle needs
-/// no gating: it already never starts in DEBUG.
+/// fixture world under its container tmp (see `E2ESeeder`). The updater
+/// also stays off while a run is active (see `UpdateController`).
 enum E2EEnvironment {
     /// Opaque per-run identifier; its presence activates E2E mode. Reduced
     /// to a single path component so it can never escape the runs root.

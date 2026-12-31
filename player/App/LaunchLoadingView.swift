@@ -11,6 +11,7 @@ import UI
 struct AppRootGate: View {
     let model: AppModel
     let appDelegate: AppDelegate
+    let updateController: UpdateController
 
     var body: some View {
         Group {
@@ -32,7 +33,11 @@ struct AppRootGate: View {
                 LaunchLoadingView()
             }
         }
-        .task { await self.model.bootstrap(appDelegate: self.appDelegate) }
+        .task {
+            await self.model.bootstrap(appDelegate: self.appDelegate)
+            // Also after a failed launch, which an update may be the cure for.
+            self.updateController.start()
+        }
     }
 }
 

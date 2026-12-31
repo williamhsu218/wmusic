@@ -27,6 +27,8 @@ Apple Silicon (arm64), macOS 27 or later.
 Quit WMusic, then drag WMusic.app into Applications. Back up the previous
 app and library before updating. No music, library database or credentials
 are included. Bundled audio libraries do not require Homebrew at runtime.
+请从 Applications 打开 WMusic；在本磁盘映像中直接运行时无法在线更新。
+Open WMusic from Applications. It cannot update itself from this disk image.
 
 首次打开 / First launch
 本包使用 Apple Development 个人团队签名，尚未经过 Apple 公证。

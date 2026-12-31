@@ -198,7 +198,11 @@ struct BocanApp: App {
         // MARK: Main window
 
         WindowGroup("WMusic", id: "main") {
-            AppRootGate(model: self.model, appDelegate: self.appDelegate)
+            AppRootGate(
+                model: self.model,
+                appDelegate: self.appDelegate,
+                updateController: self.updateController
+            )
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 1100, height: 700)
@@ -215,7 +219,10 @@ struct BocanApp: App {
         Window("About WMusic", id: "about") {
             AboutView(
                 onCheckForUpdates: { self.updateController.checkForUpdates() },
-                canCheckForUpdates: self.updateController.canCheckForUpdates
+                canCheckForUpdates: self.updateController.canCheckForUpdates,
+                checksAutomatically: self.updateController.isAvailable
+                    ? Bindable(self.updateController).checksAutomatically
+                    : nil
             )
         }
         .windowResizability(.contentSize)

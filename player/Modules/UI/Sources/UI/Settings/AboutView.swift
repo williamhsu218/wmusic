@@ -8,10 +8,17 @@ public struct AboutView: View {
 
     private let onCheckForUpdates: () -> Void
     private let canCheckForUpdates: Bool
+    /// Nil in builds that cannot update themselves, which show no update controls.
+    private let checksAutomatically: Binding<Bool>?
 
-    public init(onCheckForUpdates: @escaping () -> Void = {}, canCheckForUpdates: Bool = true) {
+    public init(
+        onCheckForUpdates: @escaping () -> Void = {},
+        canCheckForUpdates: Bool = false,
+        checksAutomatically: Binding<Bool>? = nil
+    ) {
         self.onCheckForUpdates = onCheckForUpdates
         self.canCheckForUpdates = canCheckForUpdates
+        self.checksAutomatically = checksAutomatically
     }
 
     public var body: some View {
@@ -38,11 +45,19 @@ public struct AboutView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
-            if self.canCheckForUpdates {
-                Button(L10n.string("Check for Updates\u{2026}")) {
-                    self.onCheckForUpdates()
+            if let checksAutomatically {
+                VStack(spacing: 8) {
+                    Button(L10n.string("Check for Updates\u{2026}")) {
+                        self.onCheckForUpdates()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!self.canCheckForUpdates)
+                    .help(L10n.string("Looks for a newer version of WMusic on GitHub."))
+
+                    Toggle(L10n.string("Check for updates automatically"), isOn: checksAutomatically)
+                        .toggleStyle(.checkbox)
+                        .help(L10n.string("Looks once a day and tells you before anything is downloaded or installed."))
                 }
-                .buttonStyle(.borderedProminent)
             }
 
             Divider()

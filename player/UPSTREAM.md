@@ -4,4 +4,4 @@
 
 本地 WMusic 改动集中在应用标识与数据隔离、Nocturne 配色和开发入口。`Bocan` Xcode scheme 与 Swift module 名暂作源码内部标识，便于从上游合并；用户可见的候选应用名为 WMusic。本机候选不覆盖已安装的 Bòcan 或 foobar2000。
 
-若后续同步上游，先比较新的上游提交与上述固定提交，保留 WMusic 的标识、密钥服务和主题变更，重新跑构建与界面验收。不要把 Bòcan 的更新源、签名或用户数据库直接接入 WMusic。
+若后续同步上游，先比较新的上游提交与上述固定提交，保留 WMusic 的标识、密钥服务和主题变更，重新跑构建与界面验收。不要把 Bòcan 的更新源、签名或用户数据库直接接入 WMusic；WMusic 使用自己的更新源和密钥，见 [在线更新](../docs/SPARKLE_UPDATES.md)。

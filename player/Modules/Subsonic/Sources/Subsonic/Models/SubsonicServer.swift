@@ -86,7 +86,7 @@ public struct SubsonicServer: Identifiable, Hashable, Sendable, Codable {
     public var username: String?
 
     /// Opaque key used to look up the credential in the Keychain.
-    /// Value is `<serverID>` under service `com.willhsu.wmusic.local.subsonic`.
+    /// Value is `<serverID>` under service `SubsonicServerStore.defaultKeychainService`.
     public var keychainAccount: String
 
     /// Whether this server's TLS certificate may be self-signed.

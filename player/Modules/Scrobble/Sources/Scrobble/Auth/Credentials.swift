@@ -1,12 +1,13 @@
 import Foundation
+import Observability
 import Security
 
 // MARK: - Credentials
 
 /// Small wrapper around the macOS keychain (`SecItem` API) for storing
 /// per-provider tokens. Stores values as generic passwords keyed by
-/// (service, account); `service` is hard-coded to our bundle reverse-DNS so
-/// keychain entries stay namespaced to the app.
+/// (service, account); `service` starts with the running app's bundle ID so
+/// keychain entries stay namespaced to that app (see `KeychainNamespace`).
 ///
 /// **Why an actor?** All `SecItem*` calls are thread-safe but we want to
 /// serialise reads/writes per account so callers don't have to worry about
@@ -14,7 +15,7 @@ import Security
 /// path reading the previous value.
 public actor Credentials {
     /// Reverse-DNS service identifier.
-    public static let defaultService = "com.willhsu.wmusic.local.scrobble"
+    public static let defaultService = KeychainNamespace.service("scrobble")
 
     private let service: String
 

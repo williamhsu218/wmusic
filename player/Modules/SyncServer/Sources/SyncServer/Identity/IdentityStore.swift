@@ -27,7 +27,7 @@ struct KeychainIdentityStore: IdentityStoring {
     let service: String
     private let log = AppLogger.make(.sync)
 
-    init(service: String = "com.willhsu.wmusic.local.sync") {
+    init(service: String = KeychainNamespace.service("sync")) {
         self.service = service
     }
 

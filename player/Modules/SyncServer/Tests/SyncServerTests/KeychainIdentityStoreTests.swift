@@ -12,6 +12,12 @@ struct KeychainIdentityStoreTests {
         KeychainIdentityStore(service: "com.willhsu.wmusic.local.sync.test.\(UUID().uuidString)")
     }
 
+    @Test("the default service belongs to the running app, not to the installed one")
+    func defaultServiceIsScoped() {
+        #expect(KeychainIdentityStore().service.hasSuffix(".sync"))
+        #expect(!KeychainIdentityStore().service.hasPrefix("com.willhsu.wmusic.local"))
+    }
+
     @Test("loadOrCreate persists a stable identity across calls")
     func stableIdentity() throws {
         let store = self.uniqueStore()

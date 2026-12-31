@@ -1,4 +1,5 @@
 import Foundation
+import Observability
 import Persistence
 import Testing
 @testable import Subsonic
@@ -25,6 +26,14 @@ struct SubsonicServerStoreReadOnlyTests {
             username: "alice",
             keychainAccount: id.uuidString
         )
+    }
+
+    /// Orphan cleanup deletes what it finds under this name, so a copy with an
+    /// empty library must never share it with the installed app.
+    @Test("the default service belongs to the running app, not to the installed one")
+    func defaultServiceIsScoped() {
+        #expect(SubsonicServerStore.defaultKeychainService == KeychainNamespace.service("subsonic"))
+        #expect(SubsonicServerStore.defaultKeychainService != "com.willhsu.wmusic.local.subsonic")
     }
 
     @Test("fetch returns nil for unknown id")

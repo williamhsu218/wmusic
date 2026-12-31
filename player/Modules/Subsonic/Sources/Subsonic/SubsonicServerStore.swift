@@ -23,7 +23,7 @@ struct SubsonicCredential: Codable {
 ///
 /// **Security contract:**
 /// - Credentials are written exclusively to the Keychain under service
-///   `com.willhsu.wmusic.local.subsonic`, account `<serverID>`.
+///   `<bundle ID>.subsonic` (see `KeychainNamespace`), account `<serverID>`.
 /// - `SubsonicServer` value types never carry the secret.
 /// - Log messages never include raw credentials; the `AppLogger` redaction
 ///   layer ensures key names like "password"/"secret" are scrubbed, and we
@@ -31,7 +31,7 @@ struct SubsonicCredential: Codable {
 public actor SubsonicServerStore {
     // MARK: - Constants
 
-    public static let defaultKeychainService = "com.willhsu.wmusic.local.subsonic"
+    public static let defaultKeychainService = KeychainNamespace.service("subsonic")
 
     // MARK: - Dependencies
 

@@ -280,6 +280,16 @@ Related: FSEvents fires for metadata-only changes, so rescans are gated on size 
 
 **Canonical file:** `Modules/Scrobble/Sources/Scrobble/Auth/Credentials.swift`
 
+### The login keychain is shared by every copy of the app
+
+**Problem:** running a test copy with its own bundle ID and an empty library deleted the installed app's music server password.
+
+**Rule:** name every keychain service through `KeychainNamespace.service(_:)`, never with a fixed string. The installed app's names must not change, or saved credentials are lost.
+
+**Why:** the sandbox separates the library and preferences by bundle ID, but not the login keychain. `migrateOrphans()` deletes each credential whose server is missing from the library, so with a shared name an empty library makes every real credential an orphan.
+
+**Canonical file:** `Modules/Observability/Sources/Observability/KeychainNamespace.swift`
+
 ### The debug build and the installed release app use different libraries
 
 **Problem:** numbers quoted from "the library" are wrong, or a destructive change appears to have hit the real data when it did not, or the reverse.
